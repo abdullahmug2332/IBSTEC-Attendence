@@ -4,6 +4,7 @@ import { getServerSession } from '@/lib/auth/session'
 import { getActiveSpreadsheetId, listRecords, type SheetRecord } from '@/lib/sheets/repositories'
 import { signOutEmployee } from '@/app/employee/actions'
 import LeavePanel from '@/components/attendance/leave-panel'
+import EmployeeAttendanceActions from '@/components/attendance/employee-attendance-actions'
 
 export const dynamic = 'force-dynamic'
 export const metadata = { title: 'My attendance — Daymark' }
@@ -64,6 +65,7 @@ export default async function EmployeePage() {
       <main className="employee-content">
         <div className="employee-welcome"><div><p className="eyebrow">{todayLabel.toUpperCase()}</p><h1>Good to see you, {user.fullName.split(' ')[0]}<span className="heading-period">.</span></h1><p className="page-subtitle">Your attendance and time-off overview.</p></div><span className="timezone-chip"><Clock3 aria-hidden="true" /> {timeZone}</span></div>
         {!dataAvailable && <div className="employee-data-warning" role="status">Attendance data could not be loaded. Your account is still signed in; try refreshing in a moment.</div>}
+        <EmployeeAttendanceActions attendance={todayRecord ? { checkInAt: todayRecord.checkInAt, checkOutAt: todayRecord.checkOutAt } : undefined} />
         <section className="employee-summary" aria-label="Today&apos;s attendance summary">
           <article className="employee-summary-card"><span>Today&apos;s status</span><strong>{todayRecord?.status || 'No record'}</strong><small>{todayRecord ? 'Attendance recorded' : 'No check-in recorded for today'}</small></article>
           <article className="employee-summary-card"><span>Check-in</span><strong>{todayRecord ? formatTime(todayRecord.checkInAt, timeZone) : '—'}</strong><small>Recorded in organization time</small></article>
