@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import EmployeeManager from '@/components/attendance/employee-manager'
+import LeavePanel from '@/components/attendance/leave-panel'
 import {
   Activity,
   ArrowDownRight,
@@ -32,6 +34,7 @@ import {
 import { Button } from '@/components/ui/button'
 
 type SetupStatus = { sheetsReady: boolean; sessionReady: boolean }
+type Account = { fullName: string; role: 'admin' | 'employee' }
 type Section = 'Overview' | 'Employees' | 'Attendance' | 'Leave requests' | 'Calendar' | 'Reports' | 'Settings'
 
 const navigation: { label: Section; icon: typeof LayoutDashboard; group: string }[] = [
@@ -73,7 +76,7 @@ function BrandMark() {
   return <div className="brand-mark" aria-hidden="true"><span /><span /><span /><span /></div>
 }
 
-function Sidebar({ active, onSelect, open, onClose }: { active: Section; onSelect: (section: Section) => void; open: boolean; onClose: () => void }) {
+function Sidebar({ active, onSelect, open, onClose, user, onLogout }: { active: Section; onSelect: (section: Section) => void; open: boolean; onClose: () => void; user?: Account; onLogout: () => void }) {
   return (
     <>
       {open && <button className="mobile-scrim" aria-label="Close navigation" onClick={onClose} />}
@@ -84,7 +87,7 @@ function Sidebar({ active, onSelect, open, onClose }: { active: Section; onSelec
         </a>
         <div className="workspace-switcher">
           <div className="workspace-avatar">N</div>
-          <div className="workspace-copy"><strong>Northstar Studio</strong><span>Workspace</span></div>
+          <div className="workspace-copy"><strong>Attendance workspace</strong><span>Workspace</span></div>
           <ChevronDown aria-hidden="true" />
         </div>
         <nav className="side-nav" aria-label="Main navigation">
@@ -108,10 +111,10 @@ function Sidebar({ active, onSelect, open, onClose }: { active: Section; onSelec
             <span>Explore the setup guide to connect your workspace.</span>
             <button onClick={() => onSelect('Settings')}>Open setup guide <ArrowRight aria-hidden="true" /></button>
           </div>
-          <button className="profile-row" aria-label="Account profile">
-            <div className="profile-avatar">A</div>
-            <span className="profile-copy"><strong>Workspace admin</strong><small>Administrator</small></span>
-            <MoreHorizontal aria-hidden="true" />
+          <button className="profile-row" aria-label={`Sign out ${user?.fullName ?? 'of workspace'}`} onClick={onLogout}>
+            <div className="profile-avatar">{user?.fullName?.slice(0, 1).toUpperCase() ?? 'A'}</div>
+            <span className="profile-copy"><strong>{user?.fullName ?? 'Setup required'}</strong><small>{user?.role === 'admin' ? 'Administrator' : user?.role === 'employee' ? 'Employee' : 'Not signed in'}</small></span>
+            <LogOut aria-hidden="true" />
           </button>
         </div>
       </aside>
@@ -180,7 +183,7 @@ function SettingsPanel({ setup }: { setup: SetupStatus }) {
   )
 }
 
-export default function AttendanceShell({ setup }: { setup: SetupStatus }) {
+export default function AttendanceShell({ setup, user }: { setup: SetupStatus; user?: Account }) {
   const [active, setActive] = useState<Section>('Overview')
   const [mobileOpen, setMobileOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -195,7 +198,7 @@ export default function AttendanceShell({ setup }: { setup: SetupStatus }) {
 
   return (
     <main className="app-frame">
-      <Sidebar active={active} onSelect={setActive} open={mobileOpen} onClose={() => setMobileOpen(false)} />
+      <Sidebar active={active} onSelect={setActive} open={mobileOpen} onClose={() => setMobileOpen(false)} user={user} onLogout={async () => { await fetch('/api/auth/session', { method: 'DELETE' }); window.location.assign('/login') }} />
       <section className="main-column">
         <header className="topbar">
           <div className="topbar-left">
@@ -207,7 +210,7 @@ export default function AttendanceShell({ setup }: { setup: SetupStatus }) {
             <span className="topbar-divider" />
             <Button variant="ghost" size="icon" aria-label="Search" onClick={() => setSearchOpen(!searchOpen)}><Search /></Button>
             <Button variant="ghost" size="icon" aria-label="Notifications"><Bell /></Button>
-            <div className="topbar-avatar" aria-label="Workspace admin">A</div>
+            <div className="topbar-avatar" aria-label={user?.fullName ?? 'Account not signed in'}>{user?.fullName?.slice(0, 1).toUpperCase() ?? 'A'}</div>
           </div>
         </header>
         {searchOpen && <div className="search-panel"><Search aria-hidden="true" /><input autoFocus aria-label="Search workspace" placeholder="Search employees, attendance, settings..." /><kbd>ESC</kbd><button aria-label="Close search" onClick={() => setSearchOpen(false)}><X /></button></div>}
@@ -241,7 +244,7 @@ export default function AttendanceShell({ setup }: { setup: SetupStatus }) {
               </div>
               <footer className="page-footer"><span>DAYMARK ATTENDANCE</span><span>Secure by design <ShieldCheck aria-hidden="true" /></span></footer>
             </>
-          ) : active === 'Settings' ? <SettingsPanel setup={setup} /> : <SectionView section={active} setup={setup} onSettings={() => setActive('Settings')} />}
+          ) : active === 'Settings' ? <SettingsPanel setup={setup} /> : active === 'Employees' ? <EmployeeManager /> : active === 'Leave requests' ? <LeavePanel role="admin" /> : <SectionView section={active} setup={setup} onSettings={() => setActive('Settings')} />}
         </div>
       </section>
     </main>

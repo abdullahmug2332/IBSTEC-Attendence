@@ -1,0 +1,19 @@
+import { redirect } from 'next/navigation'
+import LoginForm from '@/components/auth/login-form'
+import { getServerSession } from '@/lib/auth/session'
+
+export const dynamic = 'force-dynamic'
+export const metadata = { title: 'Sign in — Daymark Attendance' }
+
+export default async function LoginPage() {
+  const user = await getServerSession()
+  if (user) redirect(user.role === 'employee' ? '/employee' : '/')
+  const enabled = Boolean(
+    process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL &&
+      process.env.GOOGLE_PRIVATE_KEY &&
+      process.env.GOOGLE_CONTROL_SPREADSHEET_ID &&
+      process.env.BETTER_AUTH_SECRET &&
+      Buffer.byteLength(process.env.BETTER_AUTH_SECRET, 'utf8') >= 32,
+  )
+  return <LoginForm enabled={enabled} />
+}
