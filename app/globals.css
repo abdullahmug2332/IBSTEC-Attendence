@@ -465,6 +465,22 @@ button:disabled { cursor: not-allowed; }
 .bootstrap-label-spaced { margin-top: 13px; }
 .label-hint { color: var(--muted-foreground); font-size: 9px; font-weight: 400; }
 .bootstrap-config-note { margin: 12px 0 0; color: var(--muted-foreground); font-size: 10px; line-height: 1.55; }
+.bootstrap-access-actions { display: flex; margin-top: 10px; }
+.bootstrap-test { height: 34px; padding-inline: 10px; font-size: 10px; }
+.bootstrap-test svg { width: 14px; height: 14px; }
+.bootstrap-test .spin { animation: spin 1s linear infinite; }
+.bootstrap-access { margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--accent); padding: 10px; color: var(--muted-foreground); font-size: 10px; line-height: 1.55; }
+.bootstrap-access-account { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; color: var(--foreground); }
+.bootstrap-access-account code { color: var(--foreground); font-family: var(--font-mono), monospace; font-size: 10px; overflow-wrap: anywhere; }
+.bootstrap-copy { border: 1px solid var(--border); border-radius: 5px; background: var(--card); padding: 2px 7px; color: var(--foreground); font-size: 9px; cursor: pointer; }
+.bootstrap-copy:hover { background: var(--muted); }
+.bootstrap-access ul { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; padding: 0; list-style: none; }
+.bootstrap-access li { display: flex; align-items: flex-start; gap: 6px; }
+.bootstrap-access li svg { width: 14px; height: 14px; flex: none; margin-top: 1px; }
+.bootstrap-access li[data-status="ready"] svg { color: var(--green-text); }
+.bootstrap-access li:not([data-status="ready"]) svg { color: var(--destructive); }
+.bootstrap-access strong { color: var(--foreground); font-weight: 600; }
+.bootstrap-access-summary { margin: 0; }
 .employee-manager { display: flex; flex-direction: column; gap: 14px; }
 .employee-manager .page-heading { margin-bottom: 0; }
 .employee-count { display: flex; align-items: center; gap: 7px; color: var(--muted-foreground); font-size: 11px; }

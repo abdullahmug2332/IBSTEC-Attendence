@@ -11,6 +11,7 @@ Added after the initial workspace:
 - **Overtime & reports** — overtime minutes recorded at check-out against the shift end; shown in admin attendance, reports, CSV/XLSX/PDF exports, employee portal, and monthly summaries.
 - **Schema upgrade** — Sheets header migration appends new columns to existing tabs (`shiftId`, `overtimeMinutes`, new `Shifts` tab) automatically on first access; MySQL tables add missing columns; backup/restore includes shifts and branding; database backup UI lists the shifts category.
 - **Mobile PWA** — dynamic manifest, service worker v2 with offline fallback page, and an Install app control on sign-in, admin topbar, and employee portal (native prompt when available; iOS Add to Home Screen instructions).
+- **Setup access test** — the one-time setup page tests both spreadsheets before connecting (`POST /api/setup/access`, setup-token protected): it shows the exact service-account address with a copy button, reports control and operational spreadsheet access separately, distinguishes view-only from missing sharing (write probe using a no-op title update), and flags invalid URLs.
 - **Tests** — 76 API integration checks against the mock Sheets server (branding validation, shift CRUD, team/employee resolution, closed/off-shift rejection, late/half-day/overtime checkout, overnight day reset, manual overnight add and correction, reports/exports, backup preview, deactivation fallback) plus browser checks for dark/light themes, brand color apply, shift form, and mobile employee portal.
 
 ## Completed stages
