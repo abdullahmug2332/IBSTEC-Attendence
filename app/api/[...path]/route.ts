@@ -1,9 +1,10 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { NextResponse, type NextRequest } from 'next/server'
 import { COOKIE, MAX_AGE, checkPassword, failed, hashPassword, limit, makeSession, readSession, succeeded } from '@/lib/auth'
-import { DEFAULT_SETTINGS, LEAVE_TYPES, clock, recordStatus, workDate, type Row, type Settings } from '@/lib/calc'
+import { DEFAULT_SETTINGS, LEAVE_TYPES, addDays, clock, distance, evaluate, rulesFor, span, workDate, type Row, type Settings } from '@/lib/calc'
 import { AppError, canWrite, isConfigured, readConfig, saveConfig, type Config, type Provider } from '@/lib/config'
-import { TABLE_NAMES, getStore, locked, openStore, type Store } from '@/lib/store'
+import { clientIp, ipAllowed, splitIps, validIp } from '@/lib/net'
+import { TABLES, TABLE_NAMES, getStore, locked, openStore, type Store, type Table } from '@/lib/store'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -47,30 +48,71 @@ async function settings(store: Store): Promise<Settings> {
   const saved = Object.fromEntries((await store.all('settings')).filter((r) => r.id in DEFAULT_SETTINGS && r.value).map((r) => [r.id, r.value]))
   return { ...DEFAULT_SETTINGS, ...saved }
 }
-async function saveSettings(store: Store, values: Record<string, string>) {
-  const have = new Set((await store.all('settings')).map((r) => r.id))
+async function saveSettings(store: Store, values: Row) {
+  const have = new Map((await store.all('settings')).map((r) => [r.id, r.value]))
   const add = Object.entries(values).filter(([id]) => !have.has(id)).map(([id, value]) => ({ id, value }))
-  for (const [id, value] of Object.entries(values)) if (have.has(id)) await store.update('settings', id, { value })
+  for (const [id, value] of Object.entries(values)) if (have.has(id) && have.get(id) !== value) await store.update('settings', id, { value })
   if (add.length) await store.insert('settings', add)
 }
+const num = (v: unknown, name: string, max: number, min = 0) => {
+  const n = Number(v)
+  if (String(v ?? '').trim() === '' || !Number.isFinite(n) || n < min || n > max) throw bad(`${name} must be between ${min} and ${max}.`)
+  return String(n)
+}
+function workdays(v: unknown) {
+  const days = [...new Set(String(v ?? '').split(','))].filter((d) => /^[0-6]$/.test(d)).sort()
+  if (!days.length) throw bad('Choose at least one working day.')
+  return days.join(',')
+}
+function hoursRange(start: unknown, end: unknown) {
+  const a = time(start, 'Start time'), b = time(end, 'End time')
+  if (a === b) throw bad('Start and end time cannot be the same.')
+  return [a, b]
+}
+const yes = (v: unknown) => (v === 'yes' ? 'yes' : 'no')
+/** Checks a complete settings object. Forms send only their own part; the rest comes from the saved values. */
 function settingValues(b: Body): Settings {
   const timezone = text(b.timezone, 'Time zone', 60)
   try { clock(timezone) } catch { throw bad('Time zone is not valid. Example: Asia/Karachi') }
-  const num = (v: unknown, name: string, max: number) => {
-    const n = Number(v)
-    if (v === '' || !Number.isFinite(n) || n < 0 || n > max) throw bad(`${name} must be between 0 and ${max}.`)
-    return String(n)
-  }
-  const days = [...new Set(String(b.workingDays ?? '').split(','))].filter((d) => /^[0-6]$/.test(d)).sort()
-  if (!days.length) throw bad('Choose at least one working day.')
-  const officeStart = time(b.officeStart, 'Office start'), officeEnd = time(b.officeEnd, 'Office end')
-  if (officeStart === officeEnd) throw bad('Office start and end cannot be the same.')
+  const [officeStart, officeEnd] = hoursRange(b.officeStart, b.officeEnd)
+  if (!/^#[0-9a-f]{6}$/i.test(b.accent)) throw bad('Choose a valid color.')
+  const logo = text(b.logo, 'Logo', 45000, false)
+  if (logo && !/^data:image\/(png|jpeg|webp);base64,[\w+/=]+$/.test(logo)) throw bad('The logo must be a PNG or JPG picture.')
+  const ips = splitIps(String(b.ipAllow ?? ''))
+  const wrong = ips.find((i) => !validIp(i))
+  if (wrong) throw bad(`"${wrong.slice(0, 40)}" is not a valid IP address.`)
+  if (ips.length > 50) throw bad('You can add 50 IP addresses at most.')
+  if (b.ipEnabled === 'yes' && !ips.length) throw bad('Add at least one office IP address first.')
+  const geo = b.geoEnabled === 'yes'
   return {
-    companyName: text(b.companyName, 'Company name'), timezone, officeStart, officeEnd,
-    graceMinutes: num(b.graceMinutes, 'Grace minutes', 240), halfDayHours: num(b.halfDayHours, 'Half-day hours', 12), workingDays: days.join(','),
+    companyName: text(b.companyName, 'Company name'), logo, accent: b.accent.toLowerCase(), defaultTheme: ['light', 'dark'].includes(b.defaultTheme) ? b.defaultTheme : 'system',
+    timezone, officeStart, officeEnd, graceMinutes: num(b.graceMinutes, 'Grace minutes', 240), halfDayHours: num(b.halfDayHours, 'Half-day hours', 12), workingDays: workdays(b.workingDays),
+    notifyCheckins: yes(b.notifyCheckins), ipEnabled: yes(b.ipEnabled), ipAllow: ips.join(', '), geoEnabled: yes(b.geoEnabled),
+    geoLat: geo || b.geoLat ? num(b.geoLat, 'Latitude', 90, -90) : '', geoLng: geo || b.geoLng ? num(b.geoLng, 'Longitude', 180, -180) : '', geoRadius: num(b.geoRadius, 'Allowed distance', 10000, 20),
+    quotaAnnual: num(b.quotaAnnual, 'Annual leave', 366), quotaSick: num(b.quotaSick, 'Sick leave', 366), quotaCasual: num(b.quotaCasual, 'Casual leave', 366),
   }
 }
-const publicUser = ({ passwordHash: _p, sessionVersion: _s, ...u }: Row) => u
+/** Keeps the log tables small. Neither function may ever block the real action. */
+async function trim(store: Store, table: Table, keep: number) {
+  const rows = await store.all(table)
+  if (rows.length > keep + 200) await store.remove(table, rows.sort((a, b) => a.createdAt.localeCompare(b.createdAt)).slice(0, rows.length - keep).map((r) => r.id))
+}
+async function notify(store: Store, userIds: string[], title: string, body: string, page: string) {
+  if (!userIds.length) return
+  const createdAt = new Date().toISOString()
+  try {
+    await store.insert('notifications', userIds.map((userId) => ({ id: randomUUID(), userId, title, body: body.slice(0, 300), page, createdAt })))
+    await trim(store, 'notifications', 1000)
+  } catch (e) { console.error('Notification not saved', e) }
+}
+async function audit(store: Store, actor: string, action: string) {
+  try {
+    await store.insert('audit', [{ id: randomUUID(), createdAt: new Date().toISOString(), actor, action: action.slice(0, 500) }])
+    await trim(store, 'audit', 2000)
+  } catch (e) { console.error('Audit entry not saved', e) }
+}
+const adminIds = async (store: Store, except = '') => (await store.all('users')).filter((u) => isAdmin(u) && u.id !== except).map((u) => u.id)
+const publicUser = ({ passwordHash: _p, sessionVersion: _s, seenAt: _a, ...u }: Row) => u
 const isAdmin = (u: Row) => u.role === 'admin' && u.active === 'yes'
 
 function withSession(req: NextRequest, user: Row, data: object = { ok: true }) {
@@ -123,8 +165,8 @@ async function getState({ req }: Ctx) {
   const store = await getStore()
   if (!(await store.all('users')).length) return setup
   const me = await currentUser(req, store)
-  const s = await settings(store)
-  return { setup: false, me: me ? publicUser(me) : null, companyName: s.companyName }
+  const { companyName, accent, defaultTheme, logo } = await settings(store)
+  return { setup: false, me: me ? publicUser(me) : null, companyName, accent, defaultTheme, logo }
 }
 async function postSetup({ req, body }: Ctx) {
   if (process.env.NODE_ENV === 'production') {
@@ -155,7 +197,7 @@ async function postSetup({ req, body }: Ctx) {
 }
 async function postLogin({ req, body }: Ctx) {
   const mail = text(body.email, 'Email', 200).toLowerCase()
-  const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim()
+  const ip = clientIp(req.headers)
   const keys: [string, number][] = [[`${mail}|${ip}`, 6], [mail, 40]]
   limit(keys)
   const user = (await (await getStore()).all('users')).find((u) => u.email.toLowerCase() === mail)
@@ -172,33 +214,77 @@ async function postLogout() {
 
 /* ---------- signed-in routes ---------- */
 async function getData({ req, store, me }: AuthCtx) {
-  const s = await settings(store)
-  const today = workDate(s)
-  const month = req.nextUrl.searchParams.get('month') || today.slice(0, 7)
+  const all = await settings(store), q = req.nextUrl.searchParams, admin = me.role === 'admin'
+  const shifts = await store.all('shifts'), at = new Date()
+  const today = workDate(rulesFor(me, all, shifts), all.timezone, at)
+  const month = q.get('month') || today.slice(0, 7)
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw bad('Month is not valid.')
-  const admin = me.role === 'admin'
+  const range = q.get('from') ? { from: date(q.get('from'), 'From date'), to: date(q.get('to'), 'To date') } : null
+  if (range && (range.to < range.from || Date.parse(range.to) - Date.parse(range.from) > 366 * 86400000)) throw bad('Choose a period of up to one year.')
   const own = (r: Row) => admin || r.userId === me.id
-  const users = admin ? await store.all('users') : [me]
+  const recent = addDays(today, -1)
+  const newest = (a: Row, b: Row) => b.createdAt.localeCompare(a.createdAt)
   return {
-    me: publicUser(me), settings: s, today, time: clock(s.timezone).time, month,
-    users: users.map(publicUser).sort((a, b) => a.name.localeCompare(b.name)),
-    attendance: (await store.all('attendance')).filter((r) => own(r) && (r.date.startsWith(month) || r.date === today)),
-    leaves: (await store.all('leaves')).filter(own).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    me: publicUser(me), today, now: at.toISOString(), time: clock(all.timezone, at).time, month, shifts,
+    settings: admin ? all : { ...all, ipAllow: '', geoLat: '', geoLng: '' },
+    users: (admin ? await store.all('users') : [me]).map(publicUser).sort((a, b) => a.name.localeCompare(b.name)),
+    attendance: (await store.all('attendance')).filter((r) => own(r) && (range ? r.date >= range.from && r.date <= range.to : r.date.startsWith(month) || r.date >= recent)),
+    leaves: (await store.all('leaves')).filter(own).sort(newest), corrections: (await store.all('corrections')).filter(own).sort(newest),
     holidays: (await store.all('holidays')).sort((a, b) => a.date.localeCompare(b.date)),
+    announcements: (await store.all('announcements')).sort(newest).slice(0, 50),
+    notifications: (await store.all('notifications')).filter((n) => n.userId === me.id).sort(newest).slice(0, 30), seenAt: me.seenAt,
   }
 }
-async function postCheck({ store, me, body }: AuthCtx) {
-  const s = await settings(store)
-  const day = workDate(s), now = clock(s.timezone).time, id = `${me.id}_${day}`
+function checkPlace(req: NextRequest, s: Settings, body: Body) {
+  if (s.ipEnabled === 'yes') {
+    const ip = clientIp(req.headers)
+    if (!ipAllowed(ip, s.ipAllow)) throw new AppError(403, `You can check in only from the office network. Your address is ${ip || 'unknown'}.`)
+  }
+  if (s.geoEnabled === 'yes') {
+    if (typeof body.lat !== 'number' || typeof body.lng !== 'number') throw new AppError(403, 'Allow location access in your browser to check in.')
+    const m = distance(body.lat, body.lng, Number(s.geoLat), Number(s.geoLng))
+    if (!(m <= Number(s.geoRadius))) throw new AppError(403, `You are about ${m} m from the office. Check in is allowed within ${s.geoRadius} m.`)
+  }
+}
+async function postCheck({ req, store, me, body }: AuthCtx) {
+  const s = await settings(store), rules = rulesFor(me, s, await store.all('shifts'))
+  const day = workDate(rules, s.timezone), now = clock(s.timezone).time, id = `${me.id}_${day}`
   const rec = (await store.all('attendance')).find((r) => r.id === id)
+  const tell = async (title: string) => { if (s.notifyCheckins === 'yes') await notify(store, await adminIds(store, me.id), title, `${now}, ${rules.name}`, 'Attendance') }
   if (body.action === 'in') {
     if (rec) throw new AppError(409, 'You already checked in today.')
-    await store.insert('attendance', [{ id, userId: me.id, employee: me.name, date: day, checkIn: now, checkOut: '', status: recordStatus(s, now, ''), note: '', editedBy: '' }])
+    checkPlace(req, s, body)
+    const row = { id, userId: me.id, employee: me.name, date: day, checkIn: now, checkOut: '', note: '', editedBy: '', breakStart: '', breakMinutes: '0' }
+    const result = evaluate(rules, row)
+    await store.insert('attendance', [{ ...row, ...result }])
+    await tell(`${me.name} checked in${result.status === 'late' ? ' late' : ''}`)
+    return
+  }
+  if (!rec) throw new AppError(409, 'Check in first.')
+  if (rec.checkOut) throw new AppError(409, 'You already checked out today.')
+  const breakMinutes = rec.breakStart ? String(Number(rec.breakMinutes || 0) + span(rec.breakStart, now)) : rec.breakMinutes || '0'
+  if (body.action === 'break') {
+    await store.update('attendance', id, rec.breakStart ? { breakStart: '', breakMinutes } : { breakStart: now })
   } else if (body.action === 'out') {
-    if (!rec) throw new AppError(409, 'Check in first.')
-    if (rec.checkOut) throw new AppError(409, 'You already checked out today.')
-    await store.update('attendance', id, { checkOut: now, status: recordStatus(s, rec.checkIn, now) })
+    checkPlace(req, s, body)
+    const done = { ...rec, checkOut: now, breakMinutes }
+    await store.update('attendance', id, { checkOut: now, breakStart: '', breakMinutes, ...evaluate(rules, done) })
+    await tell(`${me.name} checked out`)
   } else throw bad('Unknown action.')
+}
+async function postSeen({ store, me }: AuthCtx) { await store.update('users', me.id, { seenAt: new Date().toISOString() }) }
+async function postCorrection({ store, me, body }: AuthCtx) {
+  const s = await settings(store), day = date(body.date)
+  if (day > workDate(rulesFor(me, s, await store.all('shifts')), s.timezone)) throw bad('You cannot correct a future date.')
+  if ((await store.all('corrections')).some((c) => c.userId === me.id && c.date === day && c.status === 'pending')) throw new AppError(409, 'You already have a pending request for this date.')
+  await store.insert('corrections', [{ id: randomUUID(), userId: me.id, employee: me.name, date: day, checkIn: time(body.checkIn, 'Check-in time'), checkOut: time(body.checkOut, 'Check-out time', false), reason: text(body.reason, 'Reason', 500), status: 'pending', decidedBy: '', createdAt: new Date().toISOString() }])
+  await notify(store, await adminIds(store, me.id), 'Attendance correction request', `${me.name} asked to correct ${day}`, 'Corrections')
+}
+async function deleteCorrection({ store, me, id }: AuthCtx) {
+  const c = (await store.all('corrections')).find((r) => r.id === id && (r.userId === me.id || me.role === 'admin'))
+  if (!c) throw new AppError(404, 'Request not found.')
+  if (c.status !== 'pending' && me.role !== 'admin') throw new AppError(409, 'This request was already decided.')
+  await store.remove('corrections', [id])
 }
 async function postPassword({ req, store, me, body }: AuthCtx) {
   const keys: [string, number][] = [[`pw|${me.id}`, 6]]
@@ -215,34 +301,52 @@ async function postLeave({ store, me, body }: AuthCtx) {
   if (!LEAVE_TYPES.includes(body.type)) throw bad('Choose a leave type.')
   if ((await store.all('leaves')).some((l) => l.userId === me.id && l.status !== 'rejected' && l.from <= to && from <= l.to)) throw new AppError(409, 'You already have a leave request for these dates.')
   await store.insert('leaves', [{ id: randomUUID(), userId: me.id, employee: me.name, type: body.type, from, to, reason: text(body.reason, 'Reason', 500), status: 'pending', decidedBy: '', createdAt: new Date().toISOString() }])
+  await notify(store, await adminIds(store, me.id), 'New leave request', `${me.name}: ${body.type}, ${from} to ${to}`, 'Leave requests')
 }
 async function deleteLeave({ store, me, id }: AuthCtx) {
   const l = (await store.all('leaves')).find((r) => r.id === id && (r.userId === me.id || me.role === 'admin'))
   if (!l) throw new AppError(404, 'Leave request not found.')
   if (l.status !== 'pending' && me.role !== 'admin') throw new AppError(409, 'This request was already decided. Ask your admin to change it.')
-  await store.remove('leaves', id)
+  await store.remove('leaves', [id])
 }
 
 /* ---------- admin routes ---------- */
-async function userFields(store: Store, body: Body, id: string) {
+function userFields(users: Row[], shifts: Row[], body: Body, id: string) {
   const f: Row = {
-    name: text(body.name, 'Name'), email: email(body.email), code: text(body.code, 'Employee code', 30),
+    name: text(body.name, 'Name'), email: email(body.email), code: text(body.code, 'Employee code', 30), phone: text(body.phone, 'Phone', 30, false),
     department: text(body.department, 'Department', 100, false), designation: text(body.designation, 'Job title', 100, false),
-    joinDate: date(body.joinDate, 'Joining date'), role: body.role === 'admin' ? 'admin' : 'employee', active: body.active === 'no' ? 'no' : 'yes',
+    joinDate: date(body.joinDate, 'Joining date'), role: body.role === 'admin' ? 'admin' : 'employee', active: body.active === 'no' ? 'no' : 'yes', shiftId: text(body.shiftId, 'Shift', 100, false),
   }
-  const others = (await store.all('users')).filter((u) => u.id !== id)
-  if (others.some((u) => u.email.toLowerCase() === f.email)) throw new AppError(409, 'Another employee already uses this email.')
-  if (others.some((u) => u.code.toLowerCase() === f.code.toLowerCase())) throw new AppError(409, 'Another employee already uses this code.')
+  if (f.shiftId && !shifts.some((x) => x.id === f.shiftId)) throw bad('This shift no longer exists.')
+  const others = users.filter((u) => u.id !== id)
+  if (others.some((u) => u.email.toLowerCase() === f.email)) throw new AppError(409, `Another employee already uses the email ${f.email}.`)
+  if (others.some((u) => u.code.toLowerCase() === f.code.toLowerCase())) throw new AppError(409, `Another employee already uses the code ${f.code}.`)
   return f
 }
-async function postUser({ store, body }: AuthCtx) {
-  const f = await userFields(store, body, '')
-  await store.insert('users', [{ ...f, id: randomUUID(), passwordHash: await hashPassword(password(body.password)), sessionVersion: '1' }])
+const newUser = async (f: Row, pw: unknown): Promise<Row> => ({ ...f, id: randomUUID(), passwordHash: await hashPassword(password(pw)), sessionVersion: '1', seenAt: '' })
+async function postUser({ store, body, me }: AuthCtx) {
+  const u = await newUser(userFields(await store.all('users'), await store.all('shifts'), body, ''), body.password)
+  await store.insert('users', [u])
+  await audit(store, me.name, `Added employee ${u.name} (${u.code})`)
+}
+async function postImport({ store, body, me }: AuthCtx) {
+  if (!Array.isArray(body.rows) || !body.rows.length || body.rows.length > 200) throw bad('Import 1 to 200 employees at a time.')
+  const users = await store.all('users'), shifts = await store.all('shifts'), add: Row[] = []
+  for (const [i, r] of body.rows.entries()) {
+    try {
+      const shiftId = r.shift ? shifts.find((x) => x.name.toLowerCase() === String(r.shift).toLowerCase())?.id : ''
+      if (shiftId === undefined) throw bad(`There is no shift called "${r.shift}".`)
+      add.push(await newUser(userFields([...users, ...add], shifts, { ...r, shiftId, role: 'employee', active: 'yes' }, ''), r.password))
+    } catch (e) { throw e instanceof AppError ? new AppError(e.status, `Row ${i + 2}: ${e.message} Nothing was imported.`) : e }
+  }
+  await store.insert('users', add)
+  await audit(store, me.name, `Imported ${add.length} employees`)
+  return { message: `${add.length} employees imported` }
 }
 async function patchUser({ store, body, id, me }: AuthCtx) {
-  const f = await userFields(store, body, id)
+  const users = await store.all('users'), f = userFields(users, await store.all('shifts'), body, id)
   if (id === me.id && !isAdmin(f)) throw bad('You cannot remove your own admin access or deactivate yourself.')
-  const old = (await store.all('users')).find((u) => u.id === id)
+  const old = users.find((u) => u.id === id)
   if (!old) throw new AppError(404, 'Employee not found.')
   if (body.password) {
     if (id === me.id) throw bad('Use "Change password" for your own account.')
@@ -250,26 +354,122 @@ async function patchUser({ store, body, id, me }: AuthCtx) {
     f.sessionVersion = String(Number(old.sessionVersion) + 1)
   }
   await store.update('users', id, f)
+  await audit(store, me.name, `Updated employee ${f.name} (${f.code})${body.password ? ' and set a new password' : ''}${old.active !== f.active ? (f.active === 'yes' ? ', activated' : ', deactivated') : ''}`)
 }
-async function postAttendance({ store, body, me }: AuthCtx) {
+async function writeAttendance(store: Store, me: Row, body: Body) {
   const s = await settings(store)
   const user = (await store.all('users')).find((u) => u.id === body.userId)
   if (!user) throw bad('Choose an employee.')
+  const rules = rulesFor(user, s, await store.all('shifts'))
   const day = date(body.date), checkIn = time(body.checkIn, 'Check-in time'), checkOut = time(body.checkOut, 'Check-out time', false)
-  if (day > workDate(s)) throw bad('Attendance cannot be added for a future date.')
-  const id = `${user.id}_${day}`
-  const f = { checkIn, checkOut, status: recordStatus(s, checkIn, checkOut), note: text(body.note, 'Note', 300, false), editedBy: me.name }
-  if ((await store.all('attendance')).some((r) => r.id === id)) await store.update('attendance', id, f)
+  if (day > workDate(rules, s.timezone)) throw bad('Attendance cannot be added for a future date.')
+  const id = `${user.id}_${day}`, old = (await store.all('attendance')).find((r) => r.id === id)
+  const f: Row = { checkIn, checkOut, breakStart: checkOut ? '' : old?.breakStart ?? '', breakMinutes: num(body.breakMinutes || old?.breakMinutes || 0, 'Break minutes', 720), note: text(body.note, 'Note', 300, false), editedBy: me.name }
+  Object.assign(f, evaluate(rules, { ...f, date: day }))
+  if (old) await store.update('attendance', id, f)
   else await store.insert('attendance', [{ id, userId: user.id, employee: user.name, date: day, ...f }])
+  await audit(store, me.name, `Set attendance of ${user.name} on ${day}: ${old ? `${old.checkIn}-${old.checkOut || 'open'} changed to ` : ''}${checkIn}-${checkOut || 'open'}`)
 }
-async function patchLeave({ store, body, id, me }: AuthCtx) {
+async function deleteAttendance({ store, id, me }: AuthCtx) {
+  const r = (await store.all('attendance')).find((x) => x.id === id)
+  if (!r) return
+  await store.remove('attendance', [id])
+  await audit(store, me.name, `Deleted attendance of ${r.employee} on ${r.date} (${r.checkIn}-${r.checkOut || 'open'})`)
+}
+async function decide(c: AuthCtx, table: 'leaves' | 'corrections') {
+  const { store, body, id, me } = c
   if (!['approved', 'rejected'].includes(body.status)) throw bad('Unknown decision.')
-  await store.update('leaves', id, { status: body.status, decidedBy: me.name })
+  const r = (await store.all(table)).find((x) => x.id === id)
+  if (!r) throw new AppError(404, 'This request no longer exists.')
+  if (table === 'corrections') {
+    if (r.status !== 'pending') throw new AppError(409, 'This request was already decided.')
+    if (body.status === 'approved') await writeAttendance(store, me, { ...r, note: `Correction: ${r.reason}`.slice(0, 300) })
+  }
+  await store.update(table, id, { status: body.status, decidedBy: me.name })
+  const what = table === 'leaves' ? `leave ${r.from} to ${r.to}` : `correction for ${r.date}`
+  await notify(store, r.userId === me.id ? [] : [r.userId], `Your ${table === 'leaves' ? 'leave' : 'correction'} was ${body.status}`, `${what} (by ${me.name})`, table === 'leaves' ? 'Leave requests' : 'Corrections')
+  await audit(store, me.name, `${body.status === 'approved' ? 'Approved' : 'Rejected'} ${what} of ${r.employee}`)
 }
-async function postHoliday({ store, body }: AuthCtx) {
-  const day = date(body.date)
+async function postHoliday({ store, body, me }: AuthCtx) {
+  const day = date(body.date), name = text(body.name, 'Holiday name')
   if ((await store.all('holidays')).some((h) => h.date === day)) throw new AppError(409, 'This date is already a holiday.')
-  await store.insert('holidays', [{ id: day, date: day, name: text(body.name, 'Holiday name') }])
+  await store.insert('holidays', [{ id: day, date: day, name }])
+  await audit(store, me.name, `Added holiday ${name} on ${day}`)
+}
+async function saveShift({ store, body, id, me }: AuthCtx) {
+  const [start, end] = hoursRange(body.start, body.end)
+  const f = { name: text(body.name, 'Shift name', 60), start, end, workingDays: workdays(body.workingDays), graceMinutes: num(body.graceMinutes, 'Grace minutes', 240), halfDayHours: num(body.halfDayHours, 'Half-day hours', 12) }
+  if ((await store.all('shifts')).some((x) => x.id !== id && x.name.toLowerCase() === f.name.toLowerCase())) throw new AppError(409, 'Another shift already has this name.')
+  if (id) await store.update('shifts', id, f)
+  else await store.insert('shifts', [{ id: randomUUID(), ...f }])
+  await audit(store, me.name, `Saved shift ${f.name} (${start}-${end})`)
+}
+async function deleteShift({ store, id, me }: AuthCtx) {
+  const n = (await store.all('users')).filter((u) => u.shiftId === id).length
+  if (n) throw new AppError(409, `${n} employee(s) use this shift. Move them to another shift first.`)
+  await store.remove('shifts', [id])
+  await audit(store, me.name, 'Deleted a shift')
+}
+async function postAnnouncement({ store, body, me }: AuthCtx) {
+  const title = text(body.title, 'Title', 120), message = text(body.body, 'Message', 2000)
+  await store.insert('announcements', [{ id: randomUUID(), title, body: message, createdBy: me.name, createdAt: new Date().toISOString() }])
+  await notify(store, (await store.all('users')).filter((u) => u.active === 'yes' && u.id !== me.id).map((u) => u.id), title, message, 'Announcements')
+  await audit(store, me.name, `Posted announcement "${title}"`)
+}
+async function postSettings({ store, body, me }: AuthCtx) {
+  const old = await settings(store), next = settingValues({ ...old, ...body })
+  await saveSettings(store, next)
+  const changed = Object.keys(next).filter((k) => next[k as keyof Settings] !== old[k as keyof Settings])
+  if (changed.length) await audit(store, me.name, `Changed settings: ${changed.join(', ')}`)
+}
+
+/* ---------- backup, restore, reset ---------- */
+async function getBackup({ store, me }: AuthCtx) {
+  const tables: Record<string, Row[]> = {}
+  for (const t of TABLE_NAMES) if (t !== 'notifications') tables[t] = await store.all(t)
+  await audit(store, me.name, 'Downloaded a backup')
+  return { app: 'daymark-attendance', version: 1, createdAt: new Date().toISOString(), tables }
+}
+async function postRestore({ store, body, me }: AuthCtx) {
+  if (body.app !== 'daymark-attendance' || typeof body.tables !== 'object' || !body.tables) throw bad('This is not a backup file from this software.')
+  const plan: [Table, Row[]][] = []
+  for (const t of TABLE_NAMES) {
+    if (t === 'notifications' || t === 'settings' || !Array.isArray(body.tables[t])) continue
+    const old = await store.all(t), have = new Set(old.map((r) => r.id)), mails = new Set(t === 'users' ? old.map((u) => u.email.toLowerCase()) : [])
+    const rows: Row[] = []
+    for (const raw of body.tables[t]) {
+      if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || !raw.id || raw.id.length > 100) throw bad(`The backup has a broken row in "${t}".`)
+      const r: Row = Object.fromEntries(TABLES[t].map((c) => [c, String(raw[c] ?? '').slice(0, 5000)]))
+      if (have.has(r.id) || (t === 'users' && mails.has(r.email.toLowerCase()))) continue
+      if (t === 'users') { r.email = email(r.email); r.role = r.role === 'admin' ? 'admin' : 'employee'; r.active = r.active === 'no' ? 'no' : 'yes'; mails.add(r.email) }
+      for (const c of ['date', 'from', 'to']) if (c in r) date(r[c], `A date in "${t}"`)
+      have.add(r.id); rows.push(r)
+    }
+    if (rows.length) plan.push([t, rows])
+  }
+  for (const [t, rows] of plan) await store.insert(t, rows)
+  const saved = body.tables.settings
+  if (Array.isArray(saved)) await saveSettings(store, settingValues({ ...(await settings(store)), ...Object.fromEntries(saved.filter((r: Row) => r?.id in DEFAULT_SETTINGS && r.value).map((r: Row) => [r.id, String(r.value)])) }))
+  const n = plan.reduce((k, [, r]) => k + r.length, 0)
+  await audit(store, me.name, `Restored a backup (${n} records)`)
+  return { message: `Backup restored: ${n} records added. Records that already existed were not changed.` }
+}
+/** Deletes every record. The storage connection and the signed-in admin always stay. */
+async function postReset({ store, body, me }: AuthCtx) {
+  if (body.confirm !== 'RESET') throw bad('Type RESET to confirm.')
+  const keys: [string, number][] = [[`pw|${me.id}`, 6]]
+  limit(keys)
+  if (!(await checkPassword(String(body.password ?? ''), me.passwordHash))) { failed(keys); throw bad('Password is wrong.') }
+  succeeded(keys)
+  let n = 0
+  for (const t of [...TABLE_NAMES.filter((x) => x !== 'users' && (x !== 'settings' || body.settings === 'on')), 'users' as const]) {
+    const ids = (await store.all(t)).map((r) => r.id).filter((id) => id !== me.id)
+    if (ids.length) await store.remove(t, ids)
+    if (t !== 'notifications' && t !== 'audit' && t !== 'settings') n += ids.length
+  }
+  if (me.shiftId || me.seenAt) await store.update('users', me.id, { shiftId: '', seenAt: '' })
+  await audit(store, me.name, `Reset the database (${n} records deleted)`)
+  return { message: `Fresh start ready. ${n} records were deleted. Your storage is still connected.` }
 }
 async function getStorage() {
   const c = readConfig()
@@ -300,6 +500,7 @@ async function postStorage({ req, store, me, body }: AuthCtx) {
     if (rows.length) await target.insert(t, rows)
   }
   saveConfig(next)
+  await audit(target, me.name, `Moved the data to ${next.provider}`)
   return { message: 'Storage changed and all data copied.' }
 }
 
@@ -308,12 +509,20 @@ const PUBLIC: Record<string, (c: Ctx) => Promise<unknown>> = {
   'GET state': getState, 'POST setup': (c) => locked(() => postSetup(c)), 'POST login': postLogin, 'POST logout': postLogout,
 }
 const MEMBER: Record<string, (c: AuthCtx) => Promise<unknown>> = {
-  'GET data': getData, 'POST check': postCheck, 'POST password': postPassword, 'POST leaves': postLeave, 'DELETE leaves': deleteLeave,
+  'GET data': getData, 'POST check': postCheck, 'POST password': postPassword, 'POST seen': postSeen,
+  'POST leaves': postLeave, 'DELETE leaves': deleteLeave, 'POST corrections': postCorrection, 'DELETE corrections': deleteCorrection,
 }
 const ADMIN: Record<string, (c: AuthCtx) => Promise<unknown>> = {
-  'POST users': postUser, 'PATCH users': patchUser, 'POST attendance': postAttendance, 'DELETE attendance': ({ store, id }) => store.remove('attendance', id),
-  'PATCH leaves': patchLeave, 'POST holidays': postHoliday, 'DELETE holidays': ({ store, id }) => store.remove('holidays', id),
-  'POST settings': ({ store, body }) => saveSettings(store, settingValues(body)), 'GET storage': getStorage, 'POST storage': postStorage,
+  'POST users': postUser, 'PATCH users': patchUser, 'POST import': postImport,
+  'POST attendance': ({ store, me, body }) => writeAttendance(store, me, body), 'DELETE attendance': deleteAttendance,
+  'PATCH leaves': (c) => decide(c, 'leaves'), 'PATCH corrections': (c) => decide(c, 'corrections'),
+  'POST holidays': postHoliday, 'DELETE holidays': async ({ store, id, me }) => { await store.remove('holidays', [id]); await audit(store, me.name, `Deleted the holiday on ${id}`) },
+  'POST shifts': saveShift, 'PATCH shifts': saveShift, 'DELETE shifts': deleteShift,
+  'POST announcements': postAnnouncement, 'DELETE announcements': ({ store, id }) => store.remove('announcements', [id]),
+  'GET audit': async ({ store }) => (await store.all('audit')).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 300),
+  'GET ip': async ({ req }) => ({ ip: clientIp(req.headers) }),
+  'POST settings': postSettings, 'GET storage': getStorage, 'POST storage': postStorage,
+  'POST backup': getBackup, 'POST restore': postRestore, 'POST reset': postReset,
 }
 
 async function handle(req: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {

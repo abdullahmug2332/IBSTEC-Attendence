@@ -1,13 +1,14 @@
 'use client'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { X } from 'lucide-react'
+import { Eye, EyeOff, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { Row, Settings } from '@/lib/calc'
 
 export type Data = {
-  me: Row; settings: Settings; today: string; time: string; month: string
-  users: Row[]; attendance: Row[]; leaves: Row[]; holidays: Row[]
+  me: Row; settings: Settings; today: string; now: string; time: string; month: string; seenAt: string
+  users: Row[]; attendance: Row[]; leaves: Row[]; holidays: Row[]; shifts: Row[]; corrections: Row[]; announcements: Row[]; notifications: Row[]
 }
+export type ViewProps = { data: Data; admin: boolean; act: (fn: () => Promise<any>, done?: string) => Promise<void>; setMonth: (m: string) => Promise<void>; go: (s: string) => void }
 export class ApiError extends Error { constructor(message: string, public status: number, public code = '') { super(message) } }
 export async function api<T = any>(path: string, method = 'GET', body?: object): Promise<T> {
   const res = await fetch(`/api/${path}`, { method, cache: 'no-store', ...(method === 'GET' ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) }) })
@@ -23,6 +24,22 @@ export const niceDate = (d: string, o: Intl.DateTimeFormatOptions = { day: 'nume
 export function Field({ label, hint, children, ...p }: { label: string; hint?: string; children?: ReactNode } & React.InputHTMLAttributes<HTMLInputElement>) {
   return <label className="field"><span>{label}</span>{children ?? <input {...p} />}{hint && <small>{hint}</small>}</label>
 }
+/** Password box with an eye button to show or hide the text. */
+export function PasswordField({ label, hint, ...p }: { label: string; hint?: string } & React.InputHTMLAttributes<HTMLInputElement>) {
+  const [show, setShow] = useState(false)
+  return <Field label={label} hint={hint}><span className="pw"><input {...p} aria-label={label} type={show ? 'text' : 'password'} /><button type="button" aria-label={show ? 'Hide password' : 'Show password'} aria-pressed={show} onClick={() => setShow(!show)}>{show ? <EyeOff /> : <Eye />}</button></span></Field>
+}
+export const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+export function DayPicker({ value }: { value: string }) {
+  const [days, setDays] = useState(value.split(',').filter(Boolean))
+  return <fieldset className="days"><legend>Working days</legend><input type="hidden" name="workingDays" value={days.join(',')} />{DAYS.map((d, i) => { const v = String(i), on = days.includes(v); return <label key={d} className={on ? 'day-on' : ''}><input type="checkbox" checked={on} onChange={() => setDays(on ? days.filter((x) => x !== v) : [...days, v])} />{d}</label> })}</fieldset>
+}
+export const when = (iso: string, timeZone: string) => (iso ? new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(iso)) : '')
+export function download(name: string, content: string, type: string) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([content], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+/** Builds a CSV. A leading quote stops Excel from running a name or note as a formula. */
+export const csv = (rows: (string | number)[][]) => '\ufeff' + rows.map((r) => r.map((v) => `"${String(v).replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`).join(',')).join('\r\n')
 /** A form that shows its own error and blocks double submits. */
 export function Form({ submit, label, onSubmit, children, extra, className = '' }: { submit?: string; label?: string; onSubmit: (v: Record<string, string>) => Promise<unknown>; children: ReactNode; extra?: ReactNode; className?: string }) {
   const [error, setError] = useState(''), [busy, setBusy] = useState(false)

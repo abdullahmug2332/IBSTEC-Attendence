@@ -7,11 +7,16 @@ import { AppError, DATA_DIR, canWrite, isConfigured, readConfig, writePrivate, t
 import type { Row } from './calc'
 
 export const TABLES = {
-  users: ['id', 'code', 'name', 'email', 'role', 'department', 'designation', 'joinDate', 'active', 'passwordHash', 'sessionVersion'],
-  attendance: ['id', 'userId', 'employee', 'date', 'checkIn', 'checkOut', 'status', 'note', 'editedBy'],
+  users: ['id', 'code', 'name', 'email', 'role', 'department', 'designation', 'joinDate', 'active', 'passwordHash', 'sessionVersion', 'phone', 'shiftId', 'seenAt'],
+  attendance: ['id', 'userId', 'employee', 'date', 'checkIn', 'checkOut', 'status', 'note', 'editedBy', 'breakStart', 'breakMinutes', 'overtime', 'early'],
   leaves: ['id', 'userId', 'employee', 'type', 'from', 'to', 'reason', 'status', 'decidedBy', 'createdAt'],
   holidays: ['id', 'date', 'name'],
   settings: ['id', 'value'],
+  shifts: ['id', 'name', 'start', 'end', 'workingDays', 'graceMinutes', 'halfDayHours'],
+  corrections: ['id', 'userId', 'employee', 'date', 'checkIn', 'checkOut', 'reason', 'status', 'decidedBy', 'createdAt'],
+  announcements: ['id', 'title', 'body', 'createdBy', 'createdAt'],
+  notifications: ['id', 'userId', 'title', 'body', 'page', 'createdAt'],
+  audit: ['id', 'createdAt', 'actor', 'action'],
 } as const
 export type Table = keyof typeof TABLES
 export const TABLE_NAMES = Object.keys(TABLES) as Table[]
@@ -22,7 +27,7 @@ export interface Store {
   all(table: Table): Promise<Row[]>
   insert(table: Table, rows: Row[]): Promise<void>
   update(table: Table, id: string, patch: Row): Promise<void>
-  remove(table: Table, id: string): Promise<void>
+  remove(table: Table, ids: string[]): Promise<void>
 }
 const clean = (table: Table, row: Row): Row => Object.fromEntries(TABLES[table].map((c) => [c, String(row[c] ?? '')]))
 const missing = () => new AppError(404, 'This record no longer exists. Refresh the page.')
@@ -44,7 +49,7 @@ class JsonStore implements Store {
     if (!row) throw missing()
     Object.assign(row, patch); this.save(d)
   }
-  async remove(t: Table, id: string) { const d = this.read(); d[t] = d[t].filter((r) => r.id !== id); this.save(d) }
+  async remove(t: Table, ids: string[]) { const d = this.read(), gone = new Set(ids); d[t] = d[t].filter((r) => !gone.has(r.id)); this.save(d) }
 }
 
 /* ---------- MySQL / MariaDB ---------- */
@@ -68,6 +73,9 @@ class MysqlStore implements Store {
     for (const t of TABLE_NAMES) {
       const cols = TABLES[t].map((c) => (c === 'id' ? '`id` VARCHAR(100) PRIMARY KEY' : `\`${c}\` TEXT NOT NULL`)).join(', ')
       await this.run(`CREATE TABLE IF NOT EXISTS \`att_${t}\` (${cols}) CHARACTER SET utf8mb4`)
+      // tables made by an older version get their new columns here
+      const have = new Set(((await this.run(`SHOW COLUMNS FROM \`att_${t}\``)) as { Field: string }[]).map((c) => c.Field))
+      for (const c of TABLES[t]) if (!have.has(c)) await this.run(`ALTER TABLE \`att_${t}\` ADD COLUMN \`${c}\` TEXT NULL`)
     }
   }
   async all(t: Table) { return ((await this.run(`SELECT * FROM \`att_${t}\``)) as Row[]).map((r) => clean(t, r)) }
@@ -83,12 +91,18 @@ class MysqlStore implements Store {
     const r = await this.run(`UPDATE \`att_${t}\` SET ${cols.map((c) => `\`${c}\`=?`).join(',')} WHERE id=?`, [...cols.map((c) => String(patch[c])), id])
     if (!(r as mysql.ResultSetHeader).affectedRows) throw missing()
   }
-  async remove(t: Table, id: string) { await this.run(`DELETE FROM \`att_${t}\` WHERE id=?`, [id]) }
+  async remove(t: Table, ids: string[]) {
+    for (let i = 0; i < ids.length; i += 500) {
+      const part = ids.slice(i, i + 500)
+      await this.run(`DELETE FROM \`att_${t}\` WHERE id IN (${part.map(() => '?').join(',')})`, part)
+    }
+  }
 }
 
 /* ---------- Google Sheets ---------- */
-const TAB: Record<Table, string> = { users: 'Users', attendance: 'Attendance', leaves: 'Leaves', holidays: 'Holidays', settings: 'Settings' }
-type SheetData = Record<Table, { header: string[]; rows: { n: number; row: Row }[] }>
+const TAB: Record<Table, string> = { users: 'Users', attendance: 'Attendance', leaves: 'Leaves', holidays: 'Holidays', settings: 'Settings', shifts: 'Shifts', corrections: 'Corrections', announcements: 'Announcements', notifications: 'Notifications', audit: 'AuditLog' }
+const LOGS: Table[] = ['notifications', 'audit']
+type SheetData = Record<Table, { header: string[]; rows: { n: number; row: Row }[]; every: { n: number; id: string }[] }>
 class SheetsStore implements Store {
   token = ''; expires = 0; cache?: { at: number; data: SheetData }; tabIds: Record<string, number> = {}
   constructor(private c: Config['sheets']) {}
@@ -155,9 +169,9 @@ class SheetsStore implements Store {
     const data = Object.fromEntries(TABLE_NAMES.map((t, i) => {
       const [header = [], ...body] = (res.valueRanges[i].values ?? []) as string[][]
       const seen = new Set<string>()
-      const rows = body.map((v, k) => ({ n: k + 2, row: clean(t, Object.fromEntries(header.map((h, j) => [h, v[j] ?? '']))) }))
-        .filter(({ row }) => row.id && !seen.has(row.id) && seen.add(row.id))
-      return [t, { header, rows }]
+      const full = body.map((v, k) => ({ n: k + 2, row: clean(t, Object.fromEntries(header.map((h, j) => [h, v[j] ?? '']))) })).filter(({ row }) => row.id)
+      const rows = full.filter(({ row }) => !seen.has(row.id) && seen.add(row.id))
+      return [t, { header, rows, every: full.map((r) => ({ n: r.n, id: r.row.id })) }]
     })) as SheetData
     this.cache = { at: Date.now(), data }
     return data
@@ -165,7 +179,8 @@ class SheetsStore implements Store {
   async all(t: Table) { return (await this.load())[t].rows.map((r) => ({ ...r.row })) }
   async insert(t: Table, rows: Row[]) {
     if (!rows.length) return
-    const { header, rows: old } = (await this.load(true))[t]
+    // log rows have random ids, so a fresh duplicate check is not needed
+    const { header, rows: old } = (await this.load(!LOGS.includes(t)))[t]
     if (rows.some((r) => old.some((o) => o.row.id === r.id))) throw new AppError(409, 'This record already exists.')
     this.cache = undefined
     await this.call(`/values/${TAB[t]}!A1:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, 'POST', { values: rows.map((r) => header.map((h) => String(r[h] ?? ''))) })
@@ -178,11 +193,18 @@ class SheetsStore implements Store {
     // null leaves a cell unchanged, so extra columns added by the admin are kept
     await this.call(`/values/${TAB[t]}!A${hit.n}?valueInputOption=RAW`, 'PUT', { values: [header.map((h) => (h in patch ? String(patch[h]) : null))] })
   }
-  async remove(t: Table, id: string) {
-    const hit = (await this.load(true))[t].rows.find((r) => r.row.id === id)
-    if (!hit) return
+  async remove(t: Table, ids: string[]) {
+    const gone = new Set(ids), blocks: [number, number][] = []
+    for (const { n, id } of (await this.load(true))[t].every) {
+      if (!gone.has(id)) continue
+      const last = blocks.at(-1)
+      if (last && last[1] === n - 1) last[1] = n
+      else blocks.push([n - 1, n])
+    }
+    if (!blocks.length) return
     this.cache = undefined
-    await this.call(':batchUpdate', 'POST', { requests: [{ deleteDimension: { range: { sheetId: this.tabIds[TAB[t]], dimension: 'ROWS', startIndex: hit.n - 1, endIndex: hit.n } } }] })
+    // one request from the bottom up: Google applies all of it or none of it
+    await this.call(':batchUpdate', 'POST', { requests: blocks.reverse().map(([startIndex, endIndex]) => ({ deleteDimension: { range: { sheetId: this.tabIds[TAB[t]], dimension: 'ROWS', startIndex, endIndex } } })) })
   }
 }
 

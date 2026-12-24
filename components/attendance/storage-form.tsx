@@ -1,7 +1,7 @@
 'use client'
 import { useState } from 'react'
 import { Database, FileJson, Sheet } from 'lucide-react'
-import { Field } from './kit'
+import { Field, PasswordField } from './kit'
 
 export type StorageInfo = { provider?: string; spreadsheetId?: string; clientEmail?: string; hasKey?: boolean; host?: string; port?: string; user?: string; database?: string; ssl?: boolean; hasPassword?: boolean }
 const OPTIONS = [
@@ -38,7 +38,7 @@ export function StorageFields({ info }: { info: StorageInfo }) {
         <Field label="Host" name="host" defaultValue={info.host || 'localhost'} required />
         <Field label="Port" name="port" type="number" defaultValue={info.port || '3306'} required />
         <Field label="Username" name="user" defaultValue={info.user} autoComplete="off" required />
-        <Field label="Password" name="password" type="password" autoComplete="new-password" hint={info.hasPassword ? 'Leave empty to keep the saved password.' : undefined} />
+        <PasswordField label="Password" name="password" autoComplete="new-password" hint={info.hasPassword ? 'Leave empty to keep the saved password.' : undefined} />
         <Field label="Database name" name="database" defaultValue={info.database} required />
         <label className="check"><input type="checkbox" name="ssl" defaultChecked={info.ssl} /> Use a secure (SSL) connection</label>
       </div>}

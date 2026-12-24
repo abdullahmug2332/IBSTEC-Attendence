@@ -1,19 +1,19 @@
 'use client'
 import { useState, type ReactNode } from 'react'
-import { api, Field, Form } from './kit'
+import { api, Field, Form, PasswordField } from './kit'
 import { StorageFields, storageBody } from './storage-form'
 
-export function BrandMark() { return <div className="brand-mark" aria-hidden="true"><span /><span /><span /><span /></div> }
-export function Center({ title, sub, children }: { title: string; sub: string; children?: ReactNode }) {
-  return <main className="center-page"><div className="center-card"><div className="brand"><BrandMark /><span className="brand-name">daymark<span>.</span></span></div><h1>{title}</h1><p className="page-subtitle">{sub}</p>{children}</div></main>
+export function BrandMark({ logo }: { logo?: string }) { return logo ? <img className="brand-logo" src={logo} alt="" /> : <div className="brand-mark" aria-hidden="true"><span /><span /><span /><span /></div> }
+export function Center({ title, sub, logo, name, children }: { title: string; sub: string; logo?: string; name?: string; children?: ReactNode }) {
+  return <main className="center-page"><div className="center-card"><div className="brand"><BrandMark logo={logo} /><span className="brand-name">{name || 'daymark'}<span>.</span></span></div><h1>{title}</h1><p className="page-subtitle">{sub}</p>{children}</div></main>
 }
-export function Login({ company, message, done }: { company: string; message: string; done: () => void }) {
+export function Login({ company, logo, message, done }: { company: string; logo: string; message: string; done: () => void }) {
   return (
-    <Center title="Sign in" sub={company}>
+    <Center title="Sign in" sub="Use the email and password from your admin." logo={logo} name={company}>
       {message && <p className="note" role="status">{message}</p>}
       <Form submit="Sign in" label="Sign in" onSubmit={async (v) => { await api('login', 'POST', v); done() }}>
         <Field label="Email" name="email" type="email" autoComplete="username" required autoFocus />
-        <Field label="Password" name="password" type="password" autoComplete="current-password" required />
+        <PasswordField label="Password" name="password" autoComplete="current-password" required />
       </Form>
       <p className="muted small">Forgot your password? Ask your admin to set a new one.</p>
     </Center>
@@ -31,14 +31,14 @@ export function Setup({ info, done }: { info: SetupInfo; done: (m?: string) => v
         const r = await api('setup', 'POST', { companyName, timezone, name, email, password: adminPassword, setupKey, storage: info.canWrite ? storageBody(storage) : undefined })
         done(r.existing ? 'This storage already has your data. Sign in with your existing account.' : '')
       }}>
-        {info.needsKey && <Field label="Setup key" name="setupKey" type="password" hint="The SETUP_KEY value from your server." autoComplete="off" required />}
+        {info.needsKey && <PasswordField label="Setup key" name="setupKey" hint="The SETUP_KEY value from your server." autoComplete="off" required />}
         {info.canWrite && <><h2 className="form-title">1. Storage</h2><StorageFields info={{ provider: info.provider }} /></>}
         <h2 className="form-title">{info.canWrite ? '2. ' : ''}Company and admin</h2>
         <div className="field-grid">
           <Field label="Company name" name="companyName" required /><Field label="Time zone" name="timezone" defaultValue={tz} required />
           <Field label="Your name" name="name" autoComplete="name" required /><Field label="Your email" name="email" type="email" autoComplete="username" required />
         </div>
-        <Field label="Password" name="adminPassword" type="password" minLength={8} autoComplete="new-password" hint="At least 8 characters." required />
+        <PasswordField label="Password" name="adminPassword" minLength={8} autoComplete="new-password" hint="At least 8 characters." required />
       </Form>
     </Center>
   )

@@ -5,7 +5,7 @@ import type { Metadata, Viewport } from 'next'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'Daymark — Attendance workspace',
+  title: 'Attendance',
   description: 'A secure attendance and people operations workspace for your organization.',
   applicationName: 'Daymark Attendance',
   manifest: '/manifest.webmanifest',
@@ -21,16 +21,19 @@ export const metadata: Metadata = {
 }
 
 export const viewport: Viewport = {
-  colorScheme: 'light',
-  themeColor: '#f4f6f8',
+  themeColor: [{ media: '(prefers-color-scheme: light)', color: '#f4f6f8' }, { media: '(prefers-color-scheme: dark)', color: '#12181b' }],
   width: 'device-width',
   initialScale: 1,
   maximumScale: 5,
 }
 
+// Runs before the first paint, so a dark screen never flashes white.
+const THEME = `try{var t=localStorage.theme||localStorage.companyTheme||'system',c=localStorage.accent,d=document.documentElement;if(t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches))d.classList.add('dark');if(/^#[0-9a-f]{6}$/.test(c))d.style.setProperty('--brand-base',c);if(localStorage.accentInk)d.style.setProperty('--brand-ink',localStorage.accentInk==='dark'?'#10181b':'#ffffff')}catch(e){}`
+
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className="bg-background">
+    <html lang="en" suppressHydrationWarning>
+      <head><script dangerouslySetInnerHTML={{ __html: THEME }} /></head>
       <body className={`${GeistSans.variable} ${GeistMono.variable} font-sans antialiased`}>
         {children}
         {process.env.VERCEL && <Analytics />}

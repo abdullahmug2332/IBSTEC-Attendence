@@ -21,3 +21,8 @@ self.addEventListener('fetch', (event) => {
   if (!STATIC_ASSETS.includes(url.pathname)) return
   event.respondWith(caches.match(request).then((cached) => cached || fetch(request)))
 })
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  event.waitUntil(self.clients.matchAll({ type: 'window' }).then((list) => (list[0] ? list[0].focus() : self.clients.openWindow('/'))))
+})

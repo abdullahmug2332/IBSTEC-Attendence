@@ -2,6 +2,21 @@
 
 Attendance software with admin and employee accounts, check-in/out, leave, holidays, monthly reports and a choice of storage: **Google Sheets (default), MySQL or a JSON file**.
 
+## Features
+
+- **Attendance:** check-in, check-out, breaks, overtime, early leave, late, half-day, night shifts, missed check-out
+- **People:** employees, departments, shifts, CSV import
+- **Requests:** leave with yearly balance, attendance corrections, both with admin approval
+- **Alerts:** live notifications (new data every 15 seconds), browser pop-ups while the site is open, reminders
+- **Rules:** office IP addresses and office location for check-in
+- **Reports:** any period, attendance %, summary and daily CSV, print or PDF
+- **Look:** light and dark theme, company color and logo
+- **Data:** activity log, JSON backup and restore, database reset
+
+## Reset after testing
+
+**Settings > Backup and reset > Reset database** deletes all records. The storage connection, your own admin account and the settings stay. Download a backup first if you may need the data. Backup files hold employee data and password hashes, so keep them private.
+
 ## Run it on your computer
 
 You need Node.js 22 or newer.
@@ -45,7 +60,7 @@ Vercel has no permanent disk. JSON storage does not work there, and storage is c
 
 ## On your own server
 
-Set `SETUP_KEY` and `AUTH_SECRET`, then run `pnpm build` and `pnpm start`. Use HTTPS. Back up the `data` folder: it holds the encrypted connection settings, and the records when you use JSON.
+Set `SETUP_KEY` and `AUTH_SECRET`, then run `pnpm build` and `pnpm start`. Use HTTPS (browsers share a location only over HTTPS). For the office IP rule, put a reverse proxy in front that overwrites `X-Forwarded-For`; otherwise visitors can fake their address. Back up the `data` folder: it holds the encrypted connection settings, and the records when you use JSON.
 
 ## Code map
 
