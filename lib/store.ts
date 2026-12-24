@@ -122,7 +122,11 @@ class SheetsStore implements Store {
       method: 'POST', signal: AbortSignal.timeout(15000),
       body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${body}.${sig}` }),
     }).catch(() => { throw new AppError(503, 'Google could not be reached. Check the internet connection.') })
-    if (!res.ok) throw new AppError(503, 'Google rejected the service account key. It may have been deleted, or the computer clock may be wrong.')
+    if (!res.ok) {
+      const why = await res.json().catch(() => null), text = String(why?.error_description || why?.error || res.status).slice(0, 200)
+      console.error('Google sign-in error', res.status, text)
+      throw new AppError(503, `Google rejected the service account key. Create a new JSON key and add the complete file again. Google says: ${text}`)
+    }
     const j = await res.json()
     this.token = j.access_token; this.expires = Date.now() + (j.expires_in - 120) * 1000
     return this.token
@@ -140,14 +144,17 @@ class SheetsStore implements Store {
     const detail = String((await res.json().catch(() => null))?.error?.message ?? '')
     console.error('Google Sheets error', res.status, detail)
     if (/disabled|has not been used/i.test(detail)) throw new AppError(503, 'Turn on the Google Sheets API for this Google Cloud project, wait a minute, then try again.')
+    if (/not supported for this document/i.test(detail)) throw new AppError(503, 'This file is an Excel file, not a Google Sheet. Open it, choose File > Save as Google Sheets, then use the link of the new file and share it with ' + this.c.clientEmail + ' as Editor.')
     throw new AppError(503, ({
       403: `Share the spreadsheet with ${this.c.clientEmail} as Editor, then try again.`,
       404: 'Spreadsheet not found. Check the spreadsheet link.', 429: 'Google Sheets is busy. Wait a minute and try again.',
-    } as Record<number, string>)[res.status] ?? `Google Sheets returned an error (${res.status}).`)
+    } as Record<number, string>)[res.status] ?? `Google Sheets returned an error (${res.status}). Google says: ${detail.slice(0, 250) || 'no reason given'}`)
   }
   async init() {
+    const widths: Record<string, number> = {}
     const load = async () => {
-      const meta = await this.call('?fields=sheets.properties(sheetId,title)')
+      const meta = await this.call('?fields=sheets.properties(sheetId,title,gridProperties.columnCount)')
+      for (const s of meta.sheets) widths[s.properties.title] = s.properties.gridProperties?.columnCount ?? 26
       this.tabIds = Object.fromEntries(meta.sheets.map((s: any) => [s.properties.title, s.properties.sheetId]))
     }
     await load()
@@ -157,12 +164,16 @@ class SheetsStore implements Store {
       await load()
     }
     const data = await this.load(true)
+    const grow: object[] = []
     const fix = TABLE_NAMES.flatMap((t) => {
       const lost = TABLES[t].filter((c) => !data[t].header.includes(c))
       if (!lost.length) return []
       if (data[t].header.length && !data[t].header.includes('id')) throw new AppError(400, `The "${TAB[t]}" tab already contains other data. Use a new, empty spreadsheet.`)
+      const short = data[t].header.length + lost.length - widths[TAB[t]]
+      if (short > 0) grow.push({ appendDimension: { sheetId: this.tabIds[TAB[t]], dimension: 'COLUMNS', length: short } })
       return [{ range: `${TAB[t]}!A1`, values: [[...data[t].header, ...lost]] }]
     })
+    if (grow.length) await this.call(':batchUpdate', 'POST', { requests: grow }) // a narrow tab gets room for the new columns first
     if (fix.length) { await this.call('/values:batchUpdate', 'POST', { valueInputOption: 'RAW', data: fix }); this.cache = undefined }
   }
   async load(fresh = false): Promise<SheetData> {
