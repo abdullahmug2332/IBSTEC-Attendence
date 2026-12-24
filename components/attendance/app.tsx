@@ -1,17 +1,19 @@
 'use client'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CalendarDays, ClipboardPen, CloudOff, FileBarChart2, Fingerprint, History, KeyRound, LayoutDashboard, LogOut, Megaphone, Menu, Moon, Plane, Search, Settings2, Timer, Users } from 'lucide-react'
+import { CalendarDays, ClipboardPen, CloudOff, FileBarChart2, Fingerprint, History, KeyRound, LayoutDashboard, LogOut, Megaphone, Menu, Moon, Plane, Search, Settings2, Timer, UserRound, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ApiError, Form, Modal, PasswordField, api, type Data } from './kit'
 import { Alerts, Announcements, AuditLog, Corrections } from './more-views'
 import { BrandMark, Center, Login, Setup, type SetupInfo } from './screens'
 import { Attendance, Calendar, Employees, Leaves, Overview, Reports } from './views'
+import { EmployeePage } from './employee'
 import { Teams } from './teams'
 import { SettingsView, ThemeModal } from './settings'
 import { applyCompany, applyTheme } from './theme'
 
 const NAV = [
   { label: 'Overview', icon: LayoutDashboard, group: 'WORKSPACE' }, { label: 'Employees', icon: Users, group: 'WORKSPACE', admin: true },
+  { label: 'My record', icon: UserRound, group: 'WORKSPACE' },
   { label: 'Attendance', icon: Fingerprint, group: 'WORKSPACE' }, { label: 'Leave requests', icon: Plane, group: 'WORKSPACE' }, { label: 'Corrections', icon: ClipboardPen, group: 'WORKSPACE' },
   { label: 'Calendar', icon: CalendarDays, group: 'MANAGE' }, { label: 'Announcements', icon: Megaphone, group: 'MANAGE' }, { label: 'Teams', icon: Timer, group: 'MANAGE', admin: true }, { label: 'Reports', icon: FileBarChart2, group: 'MANAGE', admin: true },
   { label: 'Activity log', icon: History, group: 'MANAGE', admin: true }, { label: 'Settings', icon: Settings2, group: 'MANAGE', admin: true },
@@ -63,7 +65,16 @@ function Shell({ data, setData, restart }: { data: Data; setData: (d: Data) => v
   const fail = useCallback((e: unknown) => { if (e instanceof ApiError && e.status === 401) restart('Please sign in again.'); else setToast({ text: (e as Error).message, bad: true }) }, [restart])
   const act = async (fn: () => Promise<any>, done?: string) => { try { const r = await fn(); await load(month); const text = r?.message ?? done; if (text) setToast({ text }) } catch (e) { fail(e) } }
   const setMonth = async (m: string) => { try { await load(m) } catch (e) { fail(e) } }
-  const go = (s: string) => { setActive(s); setMenu(false) }
+  const [person, setPerson] = useState('')
+  // each page is a step in the browser history, so the back button works
+  const visit = (page: string, id = '') => { setActive(page); setPerson(id); setMenu(false); history.pushState({ page }, '', id ? `/employees/${id}` : '/'); scrollTo(0, 0) }
+  const go = (s: string) => visit(s), open = (id: string) => (admin ? visit('Employees', id) : visit('My record'))
+  useEffect(() => {
+    const read = (page?: string) => { const id = location.pathname.match(/^\/employees\/([^/]+)$/)?.[1]; if (id && admin) { setActive('Employees'); setPerson(id) } else { const known = NAV.some((n) => n.label === page && (admin || !n.admin)); setActive(id ? 'My record' : known ? page! : 'Overview'); setPerson('') } }
+    const back = (e: PopStateEvent) => read(e.state?.page)
+    read(history.state?.page); addEventListener('popstate', back)
+    return () => removeEventListener('popstate', back)
+  }, [admin])
 
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), toast.bad ? 7000 : 3000); return () => clearTimeout(t) }, [toast])
   useEffect(() => {
@@ -83,7 +94,7 @@ function Shell({ data, setData, restart }: { data: Data; setData: (d: Data) => v
   const { accent, defaultTheme } = data.settings
   useEffect(() => applyCompany(accent, defaultTheme), [accent, defaultTheme])
 
-  const p = { data, admin, act, setMonth, go }
+  const p = { data, admin, act, setMonth, go, open }
   return (
     <main className="app-frame">
       {menu && <button className="mobile-scrim" aria-label="Close navigation" onClick={() => setMenu(false)} />}
@@ -96,14 +107,15 @@ function Shell({ data, setData, restart }: { data: Data; setData: (d: Data) => v
           <Button variant="ghost" size="icon" aria-label="Sign out" title="Sign out" onClick={() => api('logout', 'POST').then(() => restart(), fail)}><LogOut /></Button></div></div>
       </aside>
       <section className="main-column">
-        <header className="topbar"><div className="topbar-left"><Button variant="ghost" size="icon" className="mobile-menu" aria-label="Open navigation" onClick={() => setMenu(true)}><Menu /></Button><div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>{active}</strong></div></div>
+        <header className="topbar"><div className="topbar-left"><Button variant="ghost" size="icon" className="mobile-menu" aria-label="Open navigation" onClick={() => setMenu(true)}><Menu /></Button><div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>{person ? data.users.find((u) => u.id === person)?.name ?? 'Employee' : active}</strong></div></div>
           <div className="topbar-actions">
             {admin && <form className="top-search" role="search" onSubmit={(e) => { e.preventDefault(); setQuery(String(new FormData(e.currentTarget).get('q') ?? '')); go('Employees') }}><Search aria-hidden="true" /><input name="q" aria-label="Find employee" placeholder="Find employee" /></form>}
             <span className={`connection-pill ${online ? 'is-online' : 'is-offline'}`} role="status">{online ? <><span className="connection-dot" />Online</> : <><CloudOff aria-hidden="true" /> Offline</>}</span>
             <Button variant="ghost" size="icon" aria-label="Light or dark theme" title="Light or dark theme" onClick={() => setLook(true)}><Moon /></Button>
             <Alerts {...p} /></div></header>
         <div className="page-content">
-          {active === 'Overview' && <Overview {...p} />}{active === 'Employees' && admin && <Employees {...p} query={query} />}{active === 'Attendance' && <Attendance {...p} />}
+          {active === 'Overview' && <Overview {...p} />}{active === 'My record' && <EmployeePage key={data.me.id} {...p} id={data.me.id} />}
+          {active === 'Employees' && admin && person && <EmployeePage key={person} {...p} id={person} back={() => go('Employees')} />}{active === 'Employees' && admin && !person && <Employees {...p} query={query} />}{active === 'Attendance' && <Attendance {...p} />}
           {active === 'Leave requests' && <Leaves {...p} />}{active === 'Calendar' && <Calendar {...p} />}{active === 'Corrections' && <Corrections {...p} />}{active === 'Announcements' && <Announcements {...p} />}{active === 'Teams' && admin && <Teams {...p} />}{active === 'Activity log' && admin && <AuditLog {...p} />}
           {active === 'Reports' && admin && <Reports {...p} />}{active === 'Settings' && admin && <SettingsView {...p} />}
         </div>

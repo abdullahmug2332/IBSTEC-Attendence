@@ -8,6 +8,7 @@ Attendance software with admin and employee accounts, check-in/out, leave, holid
 - **Teams:** own hours, shifts, breaks, grace time, working days, leave allowance, holidays and announcements for each team; 24-hour cover with 12 or 8 hour shifts
 - **Breaks:** any number per team or shift, set by the admin; they start and end by the clock and everyone at work gets an alert
 - **People:** employees, CSV import, own days off for one person
+- **Employee page:** `/employees/<id>` shows every total, chart and daily record of one person for any period up to a year; employees see their own under My record
 - **Requests:** leave with yearly balance, attendance corrections, both with admin approval
 - **Alerts:** live notifications (new data every 15 seconds), browser pop-ups while the site is open, reminders
 - **Rules:** office IP addresses and office location for check-in
@@ -83,4 +84,4 @@ Set `SETUP_KEY` and `AUTH_SECRET`, then run `pnpm build` and `pnpm start`. Use H
 | `lib/store.ts` | Google Sheets, MySQL and JSON storage |
 | `lib/config.ts`, `lib/auth.ts` | Encrypted settings, passwords, sessions |
 | `app/api/[...path]/route.ts` | All server actions and permissions |
-| `components/attendance/` | Screens |
+| `components/attendance/` | Screens (`employee.tsx` is the page of one person, `chart.tsx` the charts) |

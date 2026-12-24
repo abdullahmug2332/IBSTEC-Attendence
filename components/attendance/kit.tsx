@@ -8,7 +8,7 @@ export type Data = {
   me: Row; settings: Settings; today: string; now: string; time: string; month: string; seenAt: string
   users: Row[]; attendance: Row[]; leaves: Row[]; holidays: Row[]; shifts: Row[]; teams: Row[]; corrections: Row[]; announcements: Row[]; notifications: Row[]
 }
-export type ViewProps = { data: Data; admin: boolean; act: (fn: () => Promise<any>, done?: string) => Promise<void>; setMonth: (m: string) => Promise<void>; go: (s: string) => void }
+export type ViewProps = { data: Data; admin: boolean; act: (fn: () => Promise<any>, done?: string) => Promise<void>; setMonth: (m: string) => Promise<void>; go: (s: string) => void; open: (id: string) => void }
 export class ApiError extends Error { constructor(message: string, public status: number, public code = '') { super(message) } }
 export async function api<T = any>(path: string, method = 'GET', body?: object): Promise<T> {
   const res = await fetch(`/api/${path}`, { method, cache: 'no-store', ...(method === 'GET' ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) }) })
@@ -75,3 +75,8 @@ export function Table({ head, children, empty }: { head: string[]; children: Rea
 export function Heading({ eyebrow, title, sub, children }: { eyebrow: string; title: string; sub: string; children?: ReactNode }) {
   return <div className="page-heading"><div><p className="eyebrow">{eyebrow}</p><h1>{title}<span className="heading-period">.</span></h1><p className="page-subtitle">{sub}</p></div><div className="heading-actions">{children}</div></div>
 }
+
+/** A name that opens the employee page. It is a real link, so it can also open in a new tab. */
+export const Person = ({ id, name, open }: { id: string; name: string; open: (id: string) => void }) => (
+  <a className="person-link" href={`/employees/${id}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); open(id) }}>{name}</a>
+)

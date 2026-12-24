@@ -120,3 +120,22 @@ export function distance(lat1: number, lng1: number, lat2: number, lng2: number)
   const rad = Math.PI / 180, a = Math.sin(((lat2 - lat1) * rad) / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(((lng2 - lng1) * rad) / 2) ** 2
   return Math.round(12742000 * Math.asin(Math.sqrt(a)))
 }
+
+/** Every total for one person in a period. The Employees list, Reports and the employee page all use this one function. */
+export function summarize(d: StatusData, user: Row, from: string, to: string) {
+  const records = d.attendance.filter((a) => a.userId === user.id && a.date >= from && a.date <= to), one = { ...d, attendance: records }
+  const rules = rulesFor(user, d), today = todayOf(d, user), byDate = new Map(records.map((a) => [a.date, a]))
+  const days = dateRange(from, to).map((date) => ({ date, status: dayStatus(one, user, date), record: byDate.get(date) }))
+  const count = (...s: DayStatus[]) => days.filter((x) => s.includes(x.status)).length
+  const sum = (f: (a: Row) => number) => records.reduce((n, a) => n + f(a), 0), lateList = records.map((a) => lateBy(rules, a)).filter((m) => m > 0)
+  const present = count('present', 'late', 'half-day'), absent = count('absent'), due = present + absent, early = records.filter((a) => Number(a.early) > 0)
+  // the average is taken around the shift start, so times on both sides of midnight work
+  const start = Number(rules.start.slice(0, 2)) * 60 + Number(rules.start.slice(3)), mean = records.length ? (Math.round(sum((a) => offset(rules, a.checkIn)) / records.length) + start + 2880) % 1440 : 0
+  return {
+    days, records, present, absent, onTime: count('present'), late: count('late'), half: count('half-day'), leave: count('leave'),
+    lateDays: lateList.length, lateMinutes: lateList.reduce((a, b) => a + b, 0), lateMost: Math.max(0, ...lateList),
+    minutes: sum(worked), breakMinutes: sum((a) => Number(a.breakMinutes || 0)), overtime: sum((a) => Number(a.overtime || 0)), overtimeDays: records.filter((a) => Number(a.overtime) > 0).length,
+    earlyDays: early.length, earlyMinutes: early.reduce((n, a) => n + Number(a.early), 0), missed: records.filter((a) => !a.checkOut && a.date < today).length,
+    rate: due ? `${Math.round((present / due) * 100)}%` : '—', averageIn: records.length ? `${String(Math.floor(mean / 60)).padStart(2, '0')}:${String(mean % 60).padStart(2, '0')}` : '',
+  }
+}

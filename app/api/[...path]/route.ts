@@ -265,10 +265,11 @@ async function getData({ req, store, me }: AuthCtx) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw bad('Month is not valid.')
   const range = q.get('from') ? { from: date(q.get('from'), 'From date'), to: date(q.get('to'), 'To date') } : null
   if (range && (range.to < range.from || Date.parse(range.to) - Date.parse(range.from) > 366 * 86400000)) throw bad('Choose a period of up to one year.')
-  const own = (r: Row) => admin || r.userId === me.id, mine = (r: Row) => admin || !r.teamId || r.teamId === me.teamId
+  // an admin can ask for one person; an employee always gets only their own rows
+  const only = admin ? q.get('user') : me.id, own = (r: Row) => !only || r.userId === only, mine = (r: Row) => admin || !r.teamId || r.teamId === me.teamId
   const recent = addDays(today, -2)
   const newest = (a: Row, b: Row) => b.createdAt.localeCompare(a.createdAt)
-  const users = admin ? await store.all('users') : [me], attendance = (await store.all('attendance')).filter(own)
+  const users = (await store.all('users')).filter((u) => !only || u.id === only), attendance = (await store.all('attendance')).filter(own)
   return {
     me: publicUser(me), today, now: at.toISOString(), time: clock(all.timezone, at).time, month,
     settings: admin ? all : { ...all, ipAllow: '', geoLat: '', geoLng: '' },
