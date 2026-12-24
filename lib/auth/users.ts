@@ -1,6 +1,7 @@
 import 'server-only'
 
-import { getActiveSpreadsheetId, listRecords, type SheetRecord } from '@/lib/sheets/repositories'
+import type { SheetRecord } from '@/lib/sheets/repositories'
+import { getOperationalStore } from '@/lib/storage/repositories'
 
 export type EmployeeAccount = SheetRecord & {
   id: string
@@ -19,7 +20,7 @@ export type EmployeeAccount = SheetRecord & {
 }
 
 export async function findEmployeeByEmail(email: string) {
-  const spreadsheetId = await getActiveSpreadsheetId()
-  const employees = await listRecords<EmployeeAccount>(spreadsheetId, 'Employees')
+  const store = await getOperationalStore()
+  const employees = await store.list<EmployeeAccount>('Employees')
   return employees.find((employee) => employee.email.trim().toLowerCase() === email) ?? null
 }

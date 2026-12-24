@@ -2,8 +2,9 @@ import 'server-only'
 
 import { createHmac, randomBytes } from 'node:crypto'
 import { cookies } from 'next/headers'
-import { getActiveSpreadsheetId, initializeControlTables, listRecords, type SheetRecord } from '@/lib/sheets/repositories'
+import { initializeControlTables, type SheetRecord } from '@/lib/sheets/repositories'
 import { readValues, appendValues, updateValues } from '@/lib/sheets/google'
+import { getOperationalStore } from '@/lib/storage/repositories'
 
 export const SESSION_COOKIE = 'daymark_session'
 const SESSION_HOURS = 8
@@ -67,8 +68,8 @@ export async function getServerSession(): Promise<AuthenticatedUser | null> {
     const sessionHash = digest(token)
     const session = rows.slice(1).find((row) => row[0] === sessionHash && !row[5])
     if (!session || !session[3] || new Date(String(session[3])).getTime() <= Date.now()) return null
-    const spreadsheetId = await getActiveSpreadsheetId()
-    const employees = await listRecords<EmployeeRow>(spreadsheetId, 'Employees')
+    const store = await getOperationalStore()
+    const employees = await store.list<EmployeeRow>('Employees')
     const employee = employees.find((row) => row.id === String(session[1]))
     if (!employee || !isActive(employee.status) || !activeEmployeeRole(employee.role) || employee.role !== session[2]) return null
     return publicUser(employee)

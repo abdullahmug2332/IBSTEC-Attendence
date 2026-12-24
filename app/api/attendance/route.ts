@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { AuthorizationError, requireRole } from '@/lib/auth/authorization'
-import { appendRecord, getActiveSpreadsheetId, listRecords, updateRecordById, type SheetRecord } from '@/lib/sheets/repositories'
+import type { SheetRecord } from '@/lib/sheets/repositories'
+import { getOperationalStore } from '@/lib/storage/repositories'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -63,14 +64,14 @@ export async function POST(request: NextRequest) {
     const input = body as Record<string, unknown>
     if (Object.keys(input).length !== 1 || !['check-in', 'check-out'].includes(String(input.action))) return json({ error: 'Choose check-in or check-out.' }, 400)
     const action = input.action as 'check-in' | 'check-out'
-    const spreadsheetId = await getActiveSpreadsheetId()
+    const store = await getOperationalStore()
 
-    const result = await withEmployeeLock(`${spreadsheetId}:${user.employeeId}`, async () => {
+    const result = await withEmployeeLock(`${store.sourceKey}:${user.employeeId}`, async () => {
       const [employees, attendance, settings, holidays] = await Promise.all([
-        listRecords<Employee>(spreadsheetId, 'Employees'),
-        listRecords<Attendance>(spreadsheetId, 'Attendance'),
-        listRecords<Setting>(spreadsheetId, 'Settings'),
-        listRecords<Holiday>(spreadsheetId, 'Holidays'),
+        store.list<Employee>('Employees'),
+        store.list<Attendance>('Attendance'),
+        store.list<Setting>('Settings'),
+        store.list<Holiday>('Holidays'),
       ])
       const employee = employees.find((record) => record.employeeId === user.employeeId)
       if (!employee || employee.status.toLowerCase() !== 'active') return { error: 'This employee account is not active.', status: 403 }
@@ -99,7 +100,7 @@ export async function POST(request: NextRequest) {
           id: randomUUID(), employeeId: user.employeeId, date: now.date, checkInAt: at, checkOutAt: '',
           status: lateMinutes > 0 ? 'Late' : 'Present', totalWorkingMinutes: '', lateMinutes: String(lateMinutes), createdAt: at, updatedAt: at,
         }
-        await appendRecord(spreadsheetId, 'Attendance', record)
+        await store.append('Attendance', record)
         return { attendance: record, action }
       }
 
@@ -113,7 +114,7 @@ export async function POST(request: NextRequest) {
       if (Number.isNaN(checkInDate.getTime()) || atDate <= checkInDate) return { error: 'Check-out time must be later than check-in.', status: 409 }
       const totalWorkingMinutes = Math.floor((atDate.getTime() - checkInDate.getTime()) / 60_000)
       const updated = { ...today, checkOutAt: atDate.toISOString(), totalWorkingMinutes: String(totalWorkingMinutes), updatedAt: atDate.toISOString() }
-      const saved = await updateRecordById(spreadsheetId, 'Attendance', today.id, { checkOutAt: updated.checkOutAt, totalWorkingMinutes, updatedAt: updated.updatedAt })
+      const saved = await store.update('Attendance', today.id, { checkOutAt: updated.checkOutAt, totalWorkingMinutes, updatedAt: updated.updatedAt })
       if (!saved) return { error: 'The attendance record changed. Refresh and try again.', status: 409 }
       return { attendance: updated, action }
     })

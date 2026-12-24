@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { AuthorizationError, requireRole } from '@/lib/auth/authorization'
-import { appendRecord, getActiveSpreadsheetId, listRecords, type SheetRecord } from '@/lib/sheets/repositories'
+import type { SheetRecord } from '@/lib/sheets/repositories'
+import { getOperationalStore } from '@/lib/storage/repositories'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -27,10 +28,10 @@ function validDate(value: unknown): value is string {
 export async function GET() {
   try {
     const user = await requireRole('admin', 'employee')
-    const spreadsheetId = await getActiveSpreadsheetId()
-    const leaves = await listRecords<Leave>(spreadsheetId, 'Leaves')
+    const store = await getOperationalStore()
+    const leaves = await store.list<Leave>('Leaves')
     if (user.role === 'employee') return json({ leaves: leaves.filter((leave) => leave.employeeId === user.employeeId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) })
-    const employees = await listRecords<Employee>(spreadsheetId, 'Employees')
+    const employees = await store.list<Employee>('Employees')
     const names = new Map(employees.map((employee) => [employee.employeeId, employee.fullName]))
     return json({ leaves: leaves.map((leave) => ({ ...leave, employeeName: names.get(leave.employeeId) ?? 'Former employee' })).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) })
   } catch (error) {
@@ -59,21 +60,21 @@ export async function POST(request: NextRequest) {
     const duration = (new Date(`${endDate}T00:00:00Z`).getTime() - new Date(`${startDate}T00:00:00Z`).getTime()) / 86_400_000 + 1
     if (duration > 366) return json({ error: 'A leave request cannot exceed 366 calendar days.' }, 400)
 
-    const spreadsheetId = await getActiveSpreadsheetId()
-    const existing = await listRecords<Leave>(spreadsheetId, 'Leaves')
+    const store = await getOperationalStore()
+    const existing = await store.list<Leave>('Leaves')
     const overlap = existing.some((leave) => leave.employeeId === user.employeeId && ['pending', 'approved'].includes(leave.status.toLowerCase()) && startDate <= leave.endDate && endDate >= leave.startDate)
     if (overlap) return json({ error: 'These dates overlap an existing pending or approved leave request.' }, 409)
 
     const now = new Date().toISOString()
     const leave = { id: randomUUID(), employeeId: user.employeeId, type, startDate, endDate, reason, status: 'pending', reviewedBy: '', reviewedAt: '', rejectionReason: '', createdAt: now }
-    await appendRecord(spreadsheetId, 'Leaves', leave)
+    await store.append('Leaves', leave)
     let auditRecorded = true
     try {
-      await appendRecord(spreadsheetId, 'AuditLogs', { id: randomUUID(), userId: user.id, userRole: 'employee', action: 'leave.create', recordId: leave.id, timestamp: now, summary: `Submitted ${type.toLowerCase()} leave request for ${startDate} to ${endDate}.` })
+      await store.append('AuditLogs', { id: randomUUID(), userId: user.id, userRole: 'employee', action: 'leave.create', recordId: leave.id, timestamp: now, summary: `Submitted ${type.toLowerCase()} leave request for ${startDate} to ${endDate}.` })
     } catch { auditRecorded = false }
     return json({ leave, auditRecorded }, 201)
   } catch (error) {
     if (error instanceof AuthorizationError) return json({ error: error.message }, error.status)
-    return json({ error: 'Leave request could not be submitted. Check the sheet connection and try again.' }, 503)
+    return json({ error: 'Leave request could not be submitted. Check the data source connection and try again.' }, 503)
   }
 }

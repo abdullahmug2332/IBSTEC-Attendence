@@ -83,7 +83,7 @@ export default function EmployeeManager() {
       if (!response.ok || !result.employee) throw new Error(result.error ?? 'Employee could not be created.')
       await mutate({ employees: [...employees, result.employee].sort((a, b) => a.fullName.localeCompare(b.fullName)) }, { revalidate: false })
       event.currentTarget.reset()
-      setMessage(result.auditRecorded === false ? 'Employee added. The audit log could not be written; ask an administrator to review the sheet connection.' : `${result.employee.fullName} was added.`)
+      setMessage(result.auditRecorded === false ? 'Employee added. The audit log could not be written; ask an administrator to review the data source connection.' : `${result.employee.fullName} was added.`)
     } catch (cause) {
       setFormError(cause instanceof Error ? cause.message : 'Employee could not be created.')
     } finally {

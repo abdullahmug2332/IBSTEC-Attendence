@@ -68,6 +68,15 @@ export async function getControlValue(key: string) {
   return match?.[1] == null ? null : String(match[1])
 }
 
+export async function getControlValues(keys: readonly string[]) {
+  const rows = await readValues(controlId(), 'Control!A:C')
+  const values = new Map<string, string>()
+  rows.slice(1).forEach((row) => {
+    if (row[0] != null && row[0] !== '') values.set(String(row[0]), row[1] == null ? '' : String(row[1]))
+  })
+  return Object.fromEntries(keys.map((key) => [key, values.get(key) ?? null])) as Record<string, string | null>
+}
+
 export async function setControlValue(key: string, value: string) {
   const id = controlId()
   await initializeControlTables()
@@ -79,6 +88,28 @@ export async function setControlValue(key: string, value: string) {
     return
   }
   await appendValues(id, 'Control!A:C', [[key, value, updatedAt]])
+}
+
+export async function setControlValues(entries: Record<string, string>) {
+  const pairs = Object.entries(entries)
+  if (!pairs.length) return
+  const id = controlId()
+  await initializeControlTables()
+  const rows = await readValues(id, 'Control!A:C')
+  const rowByKey = new Map<string, number>()
+  rows.forEach((row, index) => {
+    if (index > 0 && row[0] != null && row[0] !== '') rowByKey.set(String(row[0]), index + 1)
+  })
+  const updatedAt = new Date().toISOString()
+  const updates: Array<{ range: string; values: unknown[][] }> = []
+  const appends: unknown[][] = []
+  for (const [key, value] of pairs) {
+    const rowNumber = rowByKey.get(key)
+    if (rowNumber) updates.push({ range: `Control!A${rowNumber}:C${rowNumber}`, values: [[key, value, updatedAt]] })
+    else appends.push([key, value, updatedAt])
+  }
+  if (updates.length) await batchUpdateValues(id, updates)
+  if (appends.length) await appendValues(id, 'Control!A:C', appends)
 }
 
 export async function getActiveSpreadsheetId() {
@@ -130,4 +161,37 @@ export async function updateRecordById(spreadsheetId: string, table: keyof typeo
   })
   if (updates.length) await batchUpdateValues(spreadsheetId, updates)
   return true
+}
+
+export async function upsertRecords(spreadsheetId: string, table: keyof typeof OPERATIONAL_TABLES, records: Record<string, unknown>[]) {
+  if (!records.length) return 0
+  const headers: readonly string[] = OPERATIONAL_TABLES[table]
+  const rows = await readValues(spreadsheetId, `${table}!A:Z`)
+  const currentHeaders = rows[0]?.map((value) => String(value ?? '')) ?? []
+  if (headers.some((name, index) => currentHeaders[index] !== name)) throw new Error(`The ${table} tab has an unexpected column structure.`)
+  const keyHeader = headers.includes('id') ? 'id' : headers.includes('key') ? 'key' : null
+  if (!keyHeader) throw new Error('Unsupported record key.')
+  const keyIndex = headers.indexOf(keyHeader)
+  const rowByKey = new Map<string, number>()
+  rows.slice(1).forEach((row, index) => {
+    const key = row[keyIndex] == null ? '' : String(row[keyIndex])
+    if (key) rowByKey.set(key, index + 2)
+  })
+  const lastColumn = columnName(headers.length - 1)
+  const updates: Array<{ range: string; values: unknown[][] }> = []
+  const appends: unknown[][] = []
+  for (const record of records) {
+    const key = record[keyHeader] == null ? '' : String(record[keyHeader])
+    if (!key) throw new Error('Every record needs a primary key.')
+    const values = headers.map((header) => record[header] ?? '')
+    const rowNumber = rowByKey.get(key)
+    if (rowNumber) updates.push({ range: `${table}!A${rowNumber}:${lastColumn}${rowNumber}`, values: [values] })
+    else {
+      appends.push(values)
+      rowByKey.set(key, -1)
+    }
+  }
+  if (updates.length) await batchUpdateValues(spreadsheetId, updates)
+  if (appends.length) await appendValues(spreadsheetId, `${table}!A:${lastColumn}`, appends)
+  return records.length
 }

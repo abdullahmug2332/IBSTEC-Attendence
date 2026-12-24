@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { hashPassword } from '@/lib/auth/password'
 import { AuthorizationError, requireRole } from '@/lib/auth/authorization'
-import { appendRecord, getActiveSpreadsheetId, listRecords, updateRecordById, type SheetRecord } from '@/lib/sheets/repositories'
+import type { SheetRecord } from '@/lib/sheets/repositories'
+import { getOperationalStore } from '@/lib/storage/repositories'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -33,8 +34,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const allowed = new Set(['fullName', 'email', 'phone', 'departmentId', 'designation', 'joiningDate', 'status', 'password'])
     if (Object.keys(input).some((key) => !allowed.has(key)) || Object.keys(input).length === 0) return json({ error: 'The update includes unsupported fields.' }, 400)
 
-    const spreadsheetId = await getActiveSpreadsheetId()
-    const employees = await listRecords<Employee>(spreadsheetId, 'Employees')
+    const store = await getOperationalStore()
+    const employees = await store.list<Employee>('Employees')
     const current = employees.find((employee) => employee.id === id)
     if (!current || current.role !== 'employee') return json({ error: 'Employee not found.' }, 404)
 
@@ -62,7 +63,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       if (typeof input.departmentId !== 'string' || input.departmentId.length > 100) return json({ error: 'Select a valid department.' }, 400)
       const departmentId = input.departmentId.trim()
       if (departmentId) {
-        const departments = await listRecords<Department>(spreadsheetId, 'Departments')
+        const departments = await store.list<Department>('Departments')
         if (!departments.some((department) => department.id === departmentId && department.status.toLowerCase() === 'active')) return json({ error: 'Select an active department.' }, 400)
       }
       patch.departmentId = departmentId; changedFields.push('department')
@@ -81,15 +82,15 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       if (typeof input.password !== 'string' || input.password.length < 12 || Buffer.byteLength(input.password, 'utf8') > 1024) return json({ error: 'Password must be at least 12 characters.' }, 400)
       patch.passwordHash = await hashPassword(input.password); changedFields.push('password')
     }
-    if (!await updateRecordById(spreadsheetId, 'Employees', id, patch)) return json({ error: 'Employee could not be updated.' }, 409)
+    if (!await store.update('Employees', id, patch)) return json({ error: 'Employee could not be updated.' }, 409)
 
     let auditRecorded = true
     try {
-      await appendRecord(spreadsheetId, 'AuditLogs', { id: randomUUID(), userId: actor.id, userRole: 'admin', action: 'employee.update', recordId: id, timestamp: String(patch.updatedAt), summary: `Updated employee ${current.employeeId}: ${changedFields.join(', ')}.` })
+      await store.append('AuditLogs', { id: randomUUID(), userId: actor.id, userRole: 'admin', action: 'employee.update', recordId: id, timestamp: String(patch.updatedAt), summary: `Updated employee ${current.employeeId}: ${changedFields.join(', ')}.` })
     } catch { auditRecorded = false }
     return json({ updated: true, auditRecorded })
   } catch (error) {
     if (error instanceof AuthorizationError) return json({ error: error.message }, error.status)
-    return json({ error: 'Employee could not be updated. Check the sheet connection and try again.' }, 503)
+    return json({ error: 'Employee could not be updated. Check the data source connection and try again.' }, 503)
   }
 }

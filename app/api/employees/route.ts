@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { hashPassword } from '@/lib/auth/password'
 import { AuthorizationError, requireRole } from '@/lib/auth/authorization'
-import { appendRecord, getActiveSpreadsheetId, listRecords, type SheetRecord } from '@/lib/sheets/repositories'
+import type { SheetRecord } from '@/lib/sheets/repositories'
+import { getOperationalStore } from '@/lib/storage/repositories'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -27,8 +28,8 @@ function publicEmployee(employee: Employee) {
 export async function GET() {
   try {
     await requireRole('admin')
-    const spreadsheetId = await getActiveSpreadsheetId()
-    const employees = await listRecords<Employee>(spreadsheetId, 'Employees')
+    const store = await getOperationalStore()
+    const employees = await store.list<Employee>('Employees')
     return json({ employees: employees.filter((employee) => employee.role === 'employee').map(publicEmployee).sort((a, b) => a.fullName.localeCompare(b.fullName)) })
   } catch (error) {
     if (error instanceof AuthorizationError) return json({ error: error.message }, error.status)
@@ -59,10 +60,10 @@ export async function POST(request: NextRequest) {
       return json({ error: 'Check the employee details. Passwords must be at least 12 characters.' }, 400)
     }
 
-    const spreadsheetId = await getActiveSpreadsheetId()
+    const store = await getOperationalStore()
     const [employees, departments] = await Promise.all([
-      listRecords<Employee>(spreadsheetId, 'Employees'),
-      departmentId ? listRecords<Department>(spreadsheetId, 'Departments') : Promise.resolve([]),
+      store.list<Employee>('Employees'),
+      departmentId ? store.list<Department>('Departments') : Promise.resolve([]),
     ])
     if (employees.some((employee) => employee.email.trim().toLowerCase() === email)) return json({ error: 'An employee with this email already exists.' }, 409)
     if (departmentId && !departments.some((department) => department.id === departmentId && department.status.toLowerCase() === 'active')) return json({ error: 'Select an active department.' }, 400)
@@ -75,16 +76,16 @@ export async function POST(request: NextRequest) {
       id, employeeId, fullName, email, passwordHash: await hashPassword(password), phone,
       departmentId, designation, joiningDate, role: 'employee', status: 'active', createdAt: now, updatedAt: now,
     }
-    await appendRecord(spreadsheetId, 'Employees', employee)
+    await store.append('Employees', employee)
     let auditRecorded = true
     try {
-      await appendRecord(spreadsheetId, 'AuditLogs', { id: randomUUID(), userId: actor.id, userRole: 'admin', action: 'employee.create', recordId: id, timestamp: now, summary: `Created employee ${employeeId}.` })
+      await store.append('AuditLogs', { id: randomUUID(), userId: actor.id, userRole: 'admin', action: 'employee.create', recordId: id, timestamp: now, summary: `Created employee ${employeeId}.` })
     } catch {
       auditRecorded = false
     }
     return json({ employee: publicEmployee(employee), auditRecorded }, 201)
   } catch (error) {
     if (error instanceof AuthorizationError) return json({ error: error.message }, error.status)
-    return json({ error: 'Employee could not be created. Check the sheet connection and try again.' }, 503)
+    return json({ error: 'Employee could not be created. Check the data source connection and try again.' }, 503)
   }
 }

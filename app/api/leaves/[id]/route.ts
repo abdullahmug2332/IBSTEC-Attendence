@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { AuthorizationError, requireRole } from '@/lib/auth/authorization'
-import { appendRecord, getActiveSpreadsheetId, listRecords, updateRecordById, type SheetRecord } from '@/lib/sheets/repositories'
+import type { SheetRecord } from '@/lib/sheets/repositories'
+import { getOperationalStore } from '@/lib/storage/repositories'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -33,8 +34,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const rejectionReason = typeof input.rejectionReason === 'string' ? input.rejectionReason.trim() : ''
     if (status === 'rejected' && (rejectionReason.length < 3 || rejectionReason.length > 500)) return json({ error: 'Enter a rejection reason between 3 and 500 characters.' }, 400)
 
-    const spreadsheetId = await getActiveSpreadsheetId()
-    const leaves = await listRecords<Leave>(spreadsheetId, 'Leaves')
+    const store = await getOperationalStore()
+    const leaves = await store.list<Leave>('Leaves')
     const leave = leaves.find((record) => record.id === id)
     if (!leave) return json({ error: 'Leave request not found.' }, 404)
     if (leave.status.toLowerCase() !== 'pending') return json({ error: 'This request has already been reviewed.' }, 409)
@@ -45,14 +46,14 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
     const reviewedAt = new Date().toISOString()
     const patch = { status, reviewedBy: reviewer.id, reviewedAt, rejectionReason: status === 'rejected' ? rejectionReason : '' }
-    if (!await updateRecordById(spreadsheetId, 'Leaves', id, patch)) return json({ error: 'Leave request could not be updated.' }, 409)
+    if (!await store.update('Leaves', id, patch)) return json({ error: 'Leave request could not be updated.' }, 409)
     let auditRecorded = true
     try {
-      await appendRecord(spreadsheetId, 'AuditLogs', { id: randomUUID(), userId: reviewer.id, userRole: 'admin', action: `leave.${status}`, recordId: id, timestamp: reviewedAt, summary: `${status === 'approved' ? 'Approved' : 'Rejected'} leave request for employee ${leave.employeeId}.` })
+      await store.append('AuditLogs', { id: randomUUID(), userId: reviewer.id, userRole: 'admin', action: `leave.${status}`, recordId: id, timestamp: reviewedAt, summary: `${status === 'approved' ? 'Approved' : 'Rejected'} leave request for employee ${leave.employeeId}.` })
     } catch { auditRecorded = false }
     return json({ updated: true, status, auditRecorded })
   } catch (error) {
     if (error instanceof AuthorizationError) return json({ error: error.message }, error.status)
-    return json({ error: 'Leave request could not be reviewed. Check the sheet connection and try again.' }, 503)
+    return json({ error: 'Leave request could not be reviewed. Check the data source connection and try again.' }, 503)
   }
 }

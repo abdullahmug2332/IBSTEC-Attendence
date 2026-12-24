@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import EmployeeManager from '@/components/attendance/employee-manager'
 import LeavePanel from '@/components/attendance/leave-panel'
+import StorageSettings from '@/components/attendance/storage-settings'
 import {
   Activity,
   ArrowDownRight,
@@ -167,18 +168,14 @@ function EmptyPanel({ section }: { section: Section }) {
 function SettingsPanel({ setup }: { setup: SetupStatus }) {
   return (
     <div className="settings-panel">
-      <div className="settings-heading"><div><p className="eyebrow">WORKSPACE CONFIGURATION</p><h2>Settings</h2><p>Server credentials are never requested or stored in this browser.</p></div></div>
-      <div className="settings-card">
-        <div className="settings-card-icon"><Database aria-hidden="true" /></div>
-        <div className="settings-card-content"><strong>Google Sheets data source</strong><p>Requires a fixed control spreadsheet ID and a server-side Google service account with access to the control spreadsheet.</p><span className={`settings-status ${setup.sheetsReady ? 'status-ready' : ''}`}><i />{setup.sheetsReady ? 'Environment configured' : 'Not configured'}</span></div>
-        <ArrowRight className="settings-arrow" aria-hidden="true" />
-      </div>
+      <div className="settings-heading"><div><p className="eyebrow">WORKSPACE CONFIGURATION</p><h2>Settings</h2><p>Storage and server credentials are handled server-side and never returned to this browser.</p></div></div>
+      <StorageSettings />
       <div className="settings-card">
         <div className="settings-card-icon"><ShieldCheck aria-hidden="true" /></div>
         <div className="settings-card-content"><strong>Authentication and sessions</strong><p>A strong BETTER_AUTH_SECRET is required before login or protected routes can be enabled.</p><span className={`settings-status ${setup.sessionReady ? 'status-ready' : ''}`}><i />{setup.sessionReady ? 'Environment configured' : 'Not configured'}</span></div>
         <ArrowRight className="settings-arrow" aria-hidden="true" />
       </div>
-      <div className="settings-note"><Network aria-hidden="true" /><span>For this deployment, set environment variables through the project’s Vars settings. Share the spreadsheet with the service account email. Never paste private keys into this page.</span></div>
+      <div className="settings-note"><Network aria-hidden="true" /><span>Server environment variables are managed through the project’s Vars settings. Share the Google spreadsheet with the service account email. Never paste private keys into this page.</span></div>
     </div>
   )
 }

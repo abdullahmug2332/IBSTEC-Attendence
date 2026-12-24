@@ -1,7 +1,8 @@
 import { redirect } from 'next/navigation'
 import { CalendarDays, Clock3, Fingerprint, LogOut, ShieldCheck } from 'lucide-react'
 import { getServerSession } from '@/lib/auth/session'
-import { getActiveSpreadsheetId, listRecords, type SheetRecord } from '@/lib/sheets/repositories'
+import type { SheetRecord } from '@/lib/sheets/repositories'
+import { getOperationalStore } from '@/lib/storage/repositories'
 import { signOutEmployee } from '@/app/employee/actions'
 import LeavePanel from '@/components/attendance/leave-panel'
 import EmployeeAttendanceActions from '@/components/attendance/employee-attendance-actions'
@@ -36,11 +37,11 @@ export default async function EmployeePage() {
   let pendingLeaves = 0
   let dataAvailable = true
   try {
-    const spreadsheetId = await getActiveSpreadsheetId()
+    const store = await getOperationalStore()
     const [attendance, leaves, settings] = await Promise.all([
-      listRecords<AttendanceRow>(spreadsheetId, 'Attendance'),
-      listRecords<LeaveRow>(spreadsheetId, 'Leaves'),
-      listRecords<SettingsRow>(spreadsheetId, 'Settings'),
+      store.list<AttendanceRow>('Attendance'),
+      store.list<LeaveRow>('Leaves'),
+      store.list<SettingsRow>('Settings'),
     ])
     const configuredZone = settings.find((item) => item.key === 'timezone')?.value
     if (configuredZone) {
