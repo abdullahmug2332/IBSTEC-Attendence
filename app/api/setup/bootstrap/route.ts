@@ -1,7 +1,7 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { hashPassword } from '@/lib/auth/password'
-import { getSpreadsheetInfo, spreadsheetIdFromUrl } from '@/lib/sheets/google'
+import { getSpreadsheetInfo, SheetsRequestError, spreadsheetIdFromUrl } from '@/lib/sheets/google'
 import { appendRecord, getActiveSpreadsheetId, getControlValue, initializeControlTables, initializeOperationalTables, listRecords, setControlValue, type SheetRecord } from '@/lib/sheets/repositories'
 
 export const runtime = 'nodejs'
@@ -21,6 +21,13 @@ function validSetupToken(request: NextRequest) {
   const provided = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '').trim()
   if (!expected || Buffer.byteLength(expected) < 8 || !provided || Buffer.byteLength(expected) !== Buffer.byteLength(provided)) return false
   return timingSafeEqual(Buffer.from(expected), Buffer.from(provided))
+}
+
+function sharingError(error: unknown, spreadsheet: 'control' | 'operational') {
+  if (!(error instanceof SheetsRequestError) || (error.status !== 403 && error.status !== 404)) return null
+  const account = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL?.trim()
+  const address = account ? ` ${account}` : ''
+  return response({ error: `The ${spreadsheet} spreadsheet is not shared with the service account${address}. Share it with that address as an Editor, then try again.` }, 503)
 }
 
 type EmployeeRow = SheetRecord & { id: string; role: string; status: string; email: string }
@@ -49,13 +56,25 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    await initializeControlTables()
+    try {
+      await initializeControlTables()
+    } catch (error) {
+      const sharing = sharingError(error, 'control')
+      if (sharing) return sharing
+      throw error
+    }
     if (await getControlValue('bootstrapComplete') === 'true') return response({ error: 'Initial setup has already been completed.' }, 409)
     let configuredSheet = ''
     try { configuredSheet = await getActiveSpreadsheetId() } catch { /* First-run setup has no active operational sheet yet. */ }
     const spreadsheetId = spreadsheetIdFromUrl(sheetUrl)
     if (configuredSheet && configuredSheet !== spreadsheetId) return response({ error: 'An operational spreadsheet is already configured. Use administrator settings to change it.' }, 409)
-    await getSpreadsheetInfo(spreadsheetId)
+    try {
+      await getSpreadsheetInfo(spreadsheetId)
+    } catch (error) {
+      const sharing = sharingError(error, 'operational')
+      if (sharing) return sharing
+      throw error
+    }
     await initializeOperationalTables(spreadsheetId)
     const employees = await listRecords<EmployeeRow>(spreadsheetId, 'Employees')
     if (employees.some((employee) => employee.role === 'admin' && employee.status.toLowerCase() === 'active')) {
