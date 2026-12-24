@@ -42,8 +42,10 @@ Set `GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_PRIVATE_KEY`, and `GOOGLE_CONTROL_SP
 
 1. Set `ATTENDANCE_SETUP_TOKEN` to a long random value (32+ bytes recommended, minimum 8).
 2. Open `/setup`. The form is only usable when all server credentials and the setup token are present.
-3. Enter the administrator name, email, password (12+ characters), the **operational spreadsheet URL**, and the setup token.
-4. The app validates spreadsheet access, initializes tabs, creates the admin account, and marks bootstrap complete. The setup form is permanently disabled afterwards.
+3. Enter the setup token and the **operational spreadsheet URL**, then click **Test spreadsheet access**. The result shows the exact service-account address the server is using (with a Copy button) and a separate status for the control and operational spreadsheets: Ready, Not shared, View only (change access to Editor), Not found, or Invalid URL.
+4. Enter the administrator name, email, and password (12+ characters). **Connect and create admin** validates spreadsheet access, initializes tabs, creates the administrator account, and marks bootstrap complete. The setup form is permanently disabled afterwards.
+
+If the test reports **Not shared** for the control spreadsheet after you shared it, compare `GOOGLE_SERVICE_ACCOUNT_EMAIL` with the address shown in the test result — a typo there makes Google deny access even though the sheet is shared with the account you created.
 
 Never commit credentials or paste them into the browser. Rotating `BETTER_AUTH_SECRET` invalidates sessions and makes the stored MySQL password unreadable (re-enter it in Settings).
 

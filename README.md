@@ -30,8 +30,8 @@ A production-ready Attendance Management PWA for small organizations, built with
 1. Install dependencies: `pnpm install`
 2. Configure environment variables (see [ENVIRONMENT_SETUP.md](./ENVIRONMENT_SETUP.md) and [GOOGLE_SHEETS_SETUP.md](./GOOGLE_SHEETS_SETUP.md)).
 3. Run the dev server: `pnpm dev` and open `http://localhost:3000`.
-4. Complete the one-time `/setup` page: enter the administrator details, the operational Google Sheets URL, and the setup token.
-5. Sign in at `/login`.
+4. Complete the one-time `/setup` page: enter the setup token and the operational Google Sheets URL, click **Test spreadsheet access** (it shows the exact service-account address to share both sheets with), then enter the administrator details and connect. **Where every credential comes from is in [SETUP_GUIDE.md](./SETUP_GUIDE.md).**
+5. Sign in at `/login`. Optional: switch the operational store to MySQL from **Settings → Storage** — see [SETUP_GUIDE.md](./SETUP_GUIDE.md#3-optional-mysql-database).
 
 ## Scripts
 
@@ -45,4 +45,4 @@ A production-ready Attendance Management PWA for small organizations, built with
 
 To run the app without live Google credentials, run `pnpm dev:preview` instead of `pnpm dev`. It starts the local Sheets stand-in (`pnpm preview:sheets`, port 4010, data in `.preview-data/sheets.json`) and Next.js with the OAuth token and Sheets API endpoints redirected to it, then you complete `/setup` as usual with any spreadsheet URL. Production (`pnpm build` / `pnpm start`) never uses these overrides and always talks to real Google Sheets.
 
-More documentation: [PROJECT_PROGRESS.md](./PROJECT_PROGRESS.md), [GOOGLE_SHEETS_SETUP.md](./GOOGLE_SHEETS_SETUP.md), [ENVIRONMENT_SETUP.md](./ENVIRONMENT_SETUP.md), [DEPLOYMENT.md](./DEPLOYMENT.md), [SECURITY.md](./SECURITY.md).
+More documentation: [SETUP_GUIDE.md](./SETUP_GUIDE.md) (where to get every credential, first-run, optional MySQL, day-to-day usage), [PROJECT_PROGRESS.md](./PROJECT_PROGRESS.md), [GOOGLE_SHEETS_SETUP.md](./GOOGLE_SHEETS_SETUP.md), [ENVIRONMENT_SETUP.md](./ENVIRONMENT_SETUP.md), [DEPLOYMENT.md](./DEPLOYMENT.md), [SECURITY.md](./SECURITY.md).

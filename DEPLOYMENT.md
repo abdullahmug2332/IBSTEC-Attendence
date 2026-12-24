@@ -12,8 +12,9 @@ The app targets the Vercel free tier with Google Sheets as the free database. No
    - `BETTER_AUTH_SECRET` (32+ bytes)
    - `ATTENDANCE_SETUP_TOKEN`
 3. Deploy. The build runs `next build`; TypeScript errors fail the build.
-4. Open the deployed URL. On first run you are redirected to `/setup`. Complete setup with the operational spreadsheet URL and setup token.
+4. Open the deployed URL. On first run you are redirected to `/setup`. Paste the setup token and the operational spreadsheet URL, click **Test spreadsheet access** — it shows the exact service-account address to share both spreadsheets with and whether each one is Ready, Not shared, or View only — then complete setup. Credential locations are in [SETUP_GUIDE.md](./SETUP_GUIDE.md).
 5. Sign in as the administrator and configure **Settings → Organization** (especially the timezone, which defaults to `Asia/Karachi`).
+6. Optional: connect MySQL in **Settings → Storage** (see [SETUP_GUIDE.md](./SETUP_GUIDE.md#3-optional-mysql-database)).
 
 ## Response headers
 
@@ -33,6 +34,7 @@ The app targets the Vercel free tier with Google Sheets as the free database. No
 
 ## After deployment checklist
 
+- [ ] In `/setup`, **Test spreadsheet access** shows both spreadsheets as Ready before you connect.
 - [ ] Sign in as admin and open every admin tab.
 - [ ] Create a department and an employee, then sign in as the employee in a private window.
 - [ ] Confirm check-in/check-out windows and timezone in **Settings → Office timing**.

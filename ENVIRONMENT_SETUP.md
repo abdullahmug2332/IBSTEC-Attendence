@@ -42,4 +42,4 @@ The project also loads `.env.development.local` written by the v0 workspace.
 
 ## Storage backends
 
-Google Sheets is the default operational backend. Administrators may switch the operational data source to MySQL from **Settings → Storage** (or the **Storage** section inside **Settings**). MySQL credentials are saved encrypted in the control spreadsheet; MongoDB, Redis, or other NoSQL alternatives are not used.
+Google Sheets is the default operational backend. Administrators may switch the operational data source to MySQL from **Settings → Storage** (the **Storage** section inside **Settings**). MySQL credentials are saved encrypted in the control spreadsheet and are not environment variables; MongoDB, Redis, or other NoSQL alternatives are not used. Where to get host, port, database name, username, and password, and how to switch safely, is documented in [SETUP_GUIDE.md](./SETUP_GUIDE.md#3-optional-mysql-database).
