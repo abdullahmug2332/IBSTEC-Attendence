@@ -6,7 +6,7 @@ import type { Row, Settings } from '@/lib/calc'
 
 export type Data = {
   me: Row; settings: Settings; today: string; now: string; time: string; month: string; seenAt: string
-  users: Row[]; attendance: Row[]; leaves: Row[]; holidays: Row[]; shifts: Row[]; corrections: Row[]; announcements: Row[]; notifications: Row[]
+  users: Row[]; attendance: Row[]; leaves: Row[]; holidays: Row[]; shifts: Row[]; teams: Row[]; corrections: Row[]; announcements: Row[]; notifications: Row[]
 }
 export type ViewProps = { data: Data; admin: boolean; act: (fn: () => Promise<any>, done?: string) => Promise<void>; setMonth: (m: string) => Promise<void>; go: (s: string) => void }
 export class ApiError extends Error { constructor(message: string, public status: number, public code = '') { super(message) } }
@@ -34,7 +34,7 @@ export function DayPicker({ value }: { value: string }) {
   const [days, setDays] = useState(value.split(',').filter(Boolean))
   return <fieldset className="days"><legend>Working days</legend><input type="hidden" name="workingDays" value={days.join(',')} />{DAYS.map((d, i) => { const v = String(i), on = days.includes(v); return <label key={d} className={on ? 'day-on' : ''}><input type="checkbox" checked={on} onChange={() => setDays(on ? days.filter((x) => x !== v) : [...days, v])} />{d}</label> })}</fieldset>
 }
-export const when = (iso: string, timeZone: string) => (iso ? new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(iso)) : '')
+export const when = (iso: string, timeZone: string) => (iso ? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true, timeZone }).format(new Date(iso)).replace(/\b[ap]m\b/, (x) => x.toUpperCase()) : '')
 export function download(name: string, content: string, type: string) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([content], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }

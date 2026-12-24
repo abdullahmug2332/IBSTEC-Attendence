@@ -383,3 +383,12 @@ td strong { font-weight: 600; } td small { display: block; color: var(--muted-fo
 @media (max-width: 640px) { .alerts { position: fixed; top: 60px; right: 12px; } }
 @media print { .sidebar, .topbar, .heading-actions, .filters, .toast { display: none !important; } .main-column { margin: 0; } .page-content { padding: 0; } .surface { box-shadow: none; } }
 .brand { max-width: 100%; } .sidebar .brand { margin-bottom: 0; } .brand-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .sidebar { overflow-y: auto; } .side-nav { gap: 18px; } .nav-item { padding: 8px 10px; }
+.time-field { display: grid; grid-template-columns: 1fr 1fr 1.1fr; gap: 6px; } .time-field select { padding: 8px 4px 8px 8px; }
+.breaks { display: grid; gap: 10px; min-width: 0; margin: 0; border: 0; padding: 0; } .breaks legend { margin-bottom: 6px; color: var(--ink); font-size: 12px; font-weight: 600; }
+.break-row { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; border: 1px solid var(--border); border-radius: 10px; padding: 12px; } .break-row > .field:first-child { grid-column: 1 / -1; padding-right: 40px; } .break-row > button { position: absolute; top: 8px; right: 8px; } .break-row > .check { grid-column: 1 / -1; }
+.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.late-text { margin: 2px 0 0; color: var(--warning-text) !important; font-weight: 600; }
+.break-status { flex-basis: 100%; border-top: 1px solid var(--border); padding-top: 12px; } .break-status p { margin: 0 0 8px; color: var(--muted-foreground); } .break-status p strong { color: var(--foreground); } .break-status .break-on { border-radius: 8px; background: var(--warning-soft); padding: 9px 12px; color: var(--warning-text); } .break-status .break-on strong { color: inherit; }
+.break-status ul { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; } .break-status li { border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; font-size: 12px; } .break-status li b { margin-left: 4px; font-weight: 600; } .break-status li.break-active { border-color: var(--warning-text); } .break-status li.break-done { color: var(--muted-foreground); }
+.row-actions { display: flex; flex: none; align-items: center; gap: 4px; } .card-foot { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px 14px; } .list small { display: block; } .check small { display: block; }
+@media (max-width: 640px) { .break-row { grid-template-columns: minmax(0, 1fr); } .surface-header { flex-wrap: wrap; } }

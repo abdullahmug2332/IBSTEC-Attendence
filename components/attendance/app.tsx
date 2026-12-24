@@ -3,16 +3,17 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { CalendarDays, ClipboardPen, CloudOff, FileBarChart2, Fingerprint, History, KeyRound, LayoutDashboard, LogOut, Megaphone, Menu, Moon, Plane, Search, Settings2, Timer, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ApiError, Form, Modal, PasswordField, api, type Data } from './kit'
-import { Alerts, Announcements, AuditLog, Corrections, Shifts } from './more-views'
+import { Alerts, Announcements, AuditLog, Corrections } from './more-views'
 import { BrandMark, Center, Login, Setup, type SetupInfo } from './screens'
 import { Attendance, Calendar, Employees, Leaves, Overview, Reports } from './views'
+import { Teams } from './teams'
 import { SettingsView, ThemeModal } from './settings'
 import { applyCompany, applyTheme } from './theme'
 
 const NAV = [
   { label: 'Overview', icon: LayoutDashboard, group: 'WORKSPACE' }, { label: 'Employees', icon: Users, group: 'WORKSPACE', admin: true },
   { label: 'Attendance', icon: Fingerprint, group: 'WORKSPACE' }, { label: 'Leave requests', icon: Plane, group: 'WORKSPACE' }, { label: 'Corrections', icon: ClipboardPen, group: 'WORKSPACE' },
-  { label: 'Calendar', icon: CalendarDays, group: 'MANAGE' }, { label: 'Announcements', icon: Megaphone, group: 'MANAGE' }, { label: 'Shifts', icon: Timer, group: 'MANAGE', admin: true }, { label: 'Reports', icon: FileBarChart2, group: 'MANAGE', admin: true },
+  { label: 'Calendar', icon: CalendarDays, group: 'MANAGE' }, { label: 'Announcements', icon: Megaphone, group: 'MANAGE' }, { label: 'Teams', icon: Timer, group: 'MANAGE', admin: true }, { label: 'Reports', icon: FileBarChart2, group: 'MANAGE', admin: true },
   { label: 'Activity log', icon: History, group: 'MANAGE', admin: true }, { label: 'Settings', icon: Settings2, group: 'MANAGE', admin: true },
 ]
 const VISIBLE_MS = 15000, HIDDEN_MS = 60000 // how often new data is fetched
@@ -60,7 +61,7 @@ function Shell({ data, setData, restart }: { data: Data; setData: (d: Data) => v
     setData(d)
   }, [setData])
   const fail = useCallback((e: unknown) => { if (e instanceof ApiError && e.status === 401) restart('Please sign in again.'); else setToast({ text: (e as Error).message, bad: true }) }, [restart])
-  const act = async (fn: () => Promise<any>, done?: string) => { try { await fn(); await load(month); if (done) setToast({ text: done }) } catch (e) { fail(e) } }
+  const act = async (fn: () => Promise<any>, done?: string) => { try { const r = await fn(); await load(month); const text = r?.message ?? done; if (text) setToast({ text }) } catch (e) { fail(e) } }
   const setMonth = async (m: string) => { try { await load(m) } catch (e) { fail(e) } }
   const go = (s: string) => { setActive(s); setMenu(false) }
 
@@ -103,7 +104,7 @@ function Shell({ data, setData, restart }: { data: Data; setData: (d: Data) => v
             <Alerts {...p} /></div></header>
         <div className="page-content">
           {active === 'Overview' && <Overview {...p} />}{active === 'Employees' && admin && <Employees {...p} query={query} />}{active === 'Attendance' && <Attendance {...p} />}
-          {active === 'Leave requests' && <Leaves {...p} />}{active === 'Calendar' && <Calendar {...p} />}{active === 'Corrections' && <Corrections {...p} />}{active === 'Announcements' && <Announcements {...p} />}{active === 'Shifts' && admin && <Shifts {...p} />}{active === 'Activity log' && admin && <AuditLog {...p} />}
+          {active === 'Leave requests' && <Leaves {...p} />}{active === 'Calendar' && <Calendar {...p} />}{active === 'Corrections' && <Corrections {...p} />}{active === 'Announcements' && <Announcements {...p} />}{active === 'Teams' && admin && <Teams {...p} />}{active === 'Activity log' && admin && <AuditLog {...p} />}
           {active === 'Reports' && admin && <Reports {...p} />}{active === 'Settings' && admin && <SettingsView {...p} />}
         </div>
       </section>

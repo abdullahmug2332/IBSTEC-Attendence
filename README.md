@@ -4,14 +4,25 @@ Attendance software with admin and employee accounts, check-in/out, leave, holid
 
 ## Features
 
-- **Attendance:** check-in, check-out, breaks, overtime, early leave, late, half-day, night shifts, missed check-out
-- **People:** employees, departments, shifts, CSV import
+- **Attendance:** check-in, check-out, exact minutes late, overtime, early leave, half-day, missed check-out
+- **Teams:** own hours, shifts, breaks, grace time, working days, leave allowance, holidays and announcements for each team; 24-hour cover with 12 or 8 hour shifts
+- **Breaks:** any number per team or shift, set by the admin; they start and end by the clock and everyone at work gets an alert
+- **People:** employees, CSV import, own days off for one person
 - **Requests:** leave with yearly balance, attendance corrections, both with admin approval
 - **Alerts:** live notifications (new data every 15 seconds), browser pop-ups while the site is open, reminders
 - **Rules:** office IP addresses and office location for check-in
 - **Reports:** any period, attendance %, summary and daily CSV, print or PDF
 - **Look:** light and dark theme, company color and logo
 - **Data:** activity log, JSON backup and restore, database reset
+
+## Set up teams
+
+1. **Teams > Add team:** set the hours, working days, grace time and breaks.
+2. For a team that works all day and night, click **Set up 24-hour cover**. It creates two 12-hour or three 8-hour shifts. Add breaks by editing each shift.
+3. Click **Members**, tick the people and choose the shift of each one.
+4. **Employees > Edit** lets you give one person different working days.
+
+The rules used are: the shift, then the team, then the office hours in Settings. A change applies to new records; saved records keep their result. Times are shown with AM and PM. In the storage itself they are kept as 24-hour text (for example 21:05), so do not edit them by hand.
 
 ## Reset after testing
 
@@ -26,6 +37,8 @@ npm install -g pnpm
 pnpm install
 pnpm dev
 ```
+
+Restart `pnpm dev` after you pull new code. To open the app from a phone on the same network, use `pnpm build` and `pnpm start` instead of `pnpm dev` (a `SETUP_KEY` is needed for the first setup).
 
 Open http://localhost:3000. The setup page asks for the storage and creates the first admin.
 

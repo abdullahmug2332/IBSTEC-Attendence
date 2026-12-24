@@ -7,14 +7,15 @@ import { AppError, DATA_DIR, canWrite, isConfigured, readConfig, writePrivate, t
 import type { Row } from './calc'
 
 export const TABLES = {
-  users: ['id', 'code', 'name', 'email', 'role', 'department', 'designation', 'joinDate', 'active', 'passwordHash', 'sessionVersion', 'phone', 'shiftId', 'seenAt'],
-  attendance: ['id', 'userId', 'employee', 'date', 'checkIn', 'checkOut', 'status', 'note', 'editedBy', 'breakStart', 'breakMinutes', 'overtime', 'early'],
+  users: ['id', 'code', 'name', 'email', 'role', 'department', 'designation', 'joinDate', 'active', 'passwordHash', 'sessionVersion', 'phone', 'shiftId', 'seenAt', 'teamId', 'workingDays'],
+  attendance: ['id', 'userId', 'employee', 'date', 'checkIn', 'checkOut', 'status', 'note', 'editedBy', 'breakStart', 'breakMinutes', 'overtime', 'early', 'late'],
   leaves: ['id', 'userId', 'employee', 'type', 'from', 'to', 'reason', 'status', 'decidedBy', 'createdAt'],
-  holidays: ['id', 'date', 'name'],
+  holidays: ['id', 'date', 'name', 'teamId'],
   settings: ['id', 'value'],
-  shifts: ['id', 'name', 'start', 'end', 'workingDays', 'graceMinutes', 'halfDayHours'],
+  shifts: ['id', 'name', 'start', 'end', 'workingDays', 'graceMinutes', 'halfDayHours', 'teamId', 'breaks'],
+  teams: ['id', 'name', 'start', 'end', 'workingDays', 'graceMinutes', 'halfDayHours', 'breaks', 'quotaAnnual', 'quotaSick', 'quotaCasual', 'place'],
   corrections: ['id', 'userId', 'employee', 'date', 'checkIn', 'checkOut', 'reason', 'status', 'decidedBy', 'createdAt'],
-  announcements: ['id', 'title', 'body', 'createdBy', 'createdAt'],
+  announcements: ['id', 'title', 'body', 'createdBy', 'createdAt', 'teamId'],
   notifications: ['id', 'userId', 'title', 'body', 'page', 'createdAt'],
   audit: ['id', 'createdAt', 'actor', 'action'],
 } as const
@@ -100,7 +101,7 @@ class MysqlStore implements Store {
 }
 
 /* ---------- Google Sheets ---------- */
-const TAB: Record<Table, string> = { users: 'Users', attendance: 'Attendance', leaves: 'Leaves', holidays: 'Holidays', settings: 'Settings', shifts: 'Shifts', corrections: 'Corrections', announcements: 'Announcements', notifications: 'Notifications', audit: 'AuditLog' }
+const TAB: Record<Table, string> = { users: 'Users', attendance: 'Attendance', leaves: 'Leaves', holidays: 'Holidays', settings: 'Settings', shifts: 'Shifts', teams: 'Teams', corrections: 'Corrections', announcements: 'Announcements', notifications: 'Notifications', audit: 'AuditLog' }
 const LOGS: Table[] = ['notifications', 'audit']
 type SheetData = Record<Table, { header: string[]; rows: { n: number; row: Row }[]; every: { n: number; id: string }[] }>
 class SheetsStore implements Store {

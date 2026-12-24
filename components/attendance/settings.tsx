@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Download, MapPin, Monitor, Moon, RotateCcw, Sun, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ApiError, DayPicker, Field, Form, Heading, Modal, PasswordField, api, download, type ViewProps } from './kit'
+import { BreakEditor, TimeField } from './fields'
 import { StorageFields, storageBody, type StorageInfo } from './storage-form'
 import { applyCompany, myTheme, previewAccent, setMyTheme, type Theme } from './theme'
 
@@ -37,11 +38,12 @@ const saver = (act: ViewProps['act']) => async (v: object) => { await api('setti
 
 function Office({ data, act }: ViewProps) {
   const s = data.settings
-  return <section className="surface"><div className="surface-header"><div><h2>Office rules</h2><p>Used for everyone without a shift. Past records keep their status.</p></div></div><Form onSubmit={saver(act)}>
+  return <section className="surface"><div className="surface-header"><div><h2>Office rules</h2><p>Used for people without a team or shift. Past records keep their status.</p></div></div><Form onSubmit={saver(act)}>
     <div className="field-grid"><Field label="Company name" name="companyName" defaultValue={s.companyName} required /><Field label="Time zone" name="timezone" defaultValue={s.timezone} required />
-      <Field label="Office start" name="officeStart" type="time" defaultValue={s.officeStart} required /><Field label="Office end" name="officeEnd" type="time" defaultValue={s.officeEnd} required />
+      <TimeField label="Office start" name="officeStart" defaultValue={s.officeStart} required /><TimeField label="Office end" name="officeEnd" defaultValue={s.officeEnd} required />
       <Field label="Grace minutes" name="graceMinutes" type="number" min={0} max={240} defaultValue={s.graceMinutes} hint="Later than this counts as late." required /><Field label="Half-day hours" name="halfDayHours" type="number" min={0} max={12} step="0.5" defaultValue={s.halfDayHours} hint="Less work than this counts as a half day." required /></div>
-    <DayPicker value={s.workingDays} />
+    <DayPicker value={s.workingDays} /><BreakEditor value={s.breaks} />
+    <Field label="Alert admins when team breaks start and end"><select name="notifyBreaks" defaultValue={s.notifyBreaks}><option value="yes">Yes</option><option value="no">No</option></select></Field>
     <Field label="Alert admins at every check-in and check-out"><select name="notifyCheckins" defaultValue={s.notifyCheckins}><option value="yes">Yes</option><option value="no">No</option></select></Field></Form></section>
 }
 function Appearance({ data, act }: ViewProps) {
@@ -57,7 +59,7 @@ function Appearance({ data, act }: ViewProps) {
 function CheckRules({ data, act }: ViewProps) {
   const s = data.settings, [ip, setIp] = useState(''), [list, setList] = useState(s.ipAllow), [pos, setPos] = useState({ lat: s.geoLat, lng: s.geoLng }), [msg, setMsg] = useState('')
   useEffect(() => { api('ip').then((r) => setIp(r.ip)).catch(() => {}) }, [])
-  return <section className="surface"><div className="surface-header"><div><h2>Where employees can check in</h2><p>Applies to check-in and check-out for everyone, admins included.</p></div></div><Form onSubmit={saver(act)}>
+  return <section className="surface"><div className="surface-header"><div><h2>Where employees can check in</h2><p>Applies to everyone, admins included, except teams set to check in from anywhere.</p></div></div><Form onSubmit={saver(act)}>
     <Field label="Only from the office internet (IP address)"><select name="ipEnabled" defaultValue={s.ipEnabled}><option value="no">Off</option><option value="yes">On</option></select></Field>
     <Field label="Allowed IP addresses" hint={`Separate with commas. A range such as 203.0.113.0/24 also works. Your address now: ${ip || 'unknown'}`} name="ipAllow" value={list} onChange={(e) => setList(e.target.value)} />
     {ip && !list.includes(ip) && <div><Button type="button" size="sm" variant="outline" onClick={() => setList(list ? `${list}, ${ip}` : ip)}>Add my address</Button></div>}
@@ -97,7 +99,7 @@ function DataTools({ data, act }: ViewProps) {
       <div className="check-actions"><Button variant="outline" disabled={busy} onClick={backup}><Download /> Download backup</Button>
         <label className="field"><span>Restore from a backup file</span><input type="file" accept=".json,application/json" disabled={busy} onChange={(e) => { const el = e.currentTarget, f = el.files?.[0]; if (!f) return; run(async () => { let j; try { j = JSON.parse(await f.text()) } catch { throw new Error('This file is not valid JSON.') } finally { el.value = '' } const r = await api('restore', 'POST', j); await act(async () => {}); setMsg(r.message) }) }} /></label></div>
       {msg && <p className="note" role="status">{msg}</p>}</section>
-    <section className="surface pad danger"><h2 className="form-title" style={{ margin: 0 }}>Reset database</h2><p>Deletes all employees, attendance, leave, corrections, holidays, shifts, announcements, alerts and logs. <strong>Your storage stays connected and your own admin account stays.</strong> Use it to start fresh after testing.</p>
+    <section className="surface pad danger"><h2 className="form-title" style={{ margin: 0 }}>Reset database</h2><p>Deletes all employees, attendance, leave, corrections, holidays, teams, shifts, announcements, alerts and logs. <strong>Your storage stays connected and your own admin account stays.</strong> Use it to start fresh after testing.</p>
       <Button variant="destructive" onClick={() => setOpen(true)}><RotateCcw /> Reset database</Button></section>
     {open && <Modal title="Reset database" onClose={() => setOpen(false)}><Form submit="Delete all records" onSubmit={async (v) => { const r = await api('reset', 'POST', v); setOpen(false); await act(async () => {}); setMsg(r.message) }} extra={<Button type="button" variant="outline" onClick={backup}><Upload /> Backup first</Button>}>
       <p className="form-error">This cannot be undone without a backup file.</p>
