@@ -18,6 +18,7 @@ export const TABLES = {
   announcements: ['id', 'title', 'body', 'createdBy', 'createdAt', 'teamId'],
   notifications: ['id', 'userId', 'title', 'body', 'page', 'createdAt'],
   audit: ['id', 'createdAt', 'actor', 'action'],
+  devices: ['id', 'userId', 'endpoint', 'p256dh', 'auth', 'createdAt'],
 } as const
 export type Table = keyof typeof TABLES
 export const TABLE_NAMES = Object.keys(TABLES) as Table[]
@@ -101,7 +102,7 @@ class MysqlStore implements Store {
 }
 
 /* ---------- Google Sheets ---------- */
-const TAB: Record<Table, string> = { users: 'Users', attendance: 'Attendance', leaves: 'Leaves', holidays: 'Holidays', settings: 'Settings', shifts: 'Shifts', teams: 'Teams', corrections: 'Corrections', announcements: 'Announcements', notifications: 'Notifications', audit: 'AuditLog' }
+const TAB: Record<Table, string> = { users: 'Users', attendance: 'Attendance', leaves: 'Leaves', holidays: 'Holidays', settings: 'Settings', shifts: 'Shifts', teams: 'Teams', corrections: 'Corrections', announcements: 'Announcements', notifications: 'Notifications', audit: 'AuditLog', devices: 'Devices' }
 const LOGS: Table[] = ['notifications', 'audit']
 type SheetData = Record<Table, { header: string[]; rows: { n: number; row: Row }[]; every: { n: number; id: string }[] }>
 class SheetsStore implements Store {

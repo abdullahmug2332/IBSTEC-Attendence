@@ -4,7 +4,8 @@ import { AppError, secret } from './config'
 import type { Row } from './calc'
 
 export const COOKIE = 'daymark_session'
-export const MAX_AGE = 7 * 86400
+/** People stay signed in until they sign out. 400 days is the longest that browsers allow; every visit starts it again. */
+export const MAX_AGE = 400 * 86400
 const derive = (pw: string, salt: string) => new Promise<Buffer>((ok, no) => scrypt(pw, salt, 64, (e, k) => (e ? no(e) : ok(k))))
 
 export async function hashPassword(pw: string) {

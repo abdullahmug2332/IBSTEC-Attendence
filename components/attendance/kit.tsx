@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import type { Row, Settings } from '@/lib/calc'
 
 export type Data = {
-  me: Row; settings: Settings; today: string; now: string; time: string; month: string; seenAt: string
+  me: Row; settings: Settings; today: string; now: string; time: string; month: string; seenAt: string; pushKey: string
   users: Row[]; attendance: Row[]; leaves: Row[]; holidays: Row[]; shifts: Row[]; teams: Row[]; corrections: Row[]; announcements: Row[]; notifications: Row[]
 }
 export type ViewProps = { data: Data; admin: boolean; act: (fn: () => Promise<any>, done?: string) => Promise<void>; setMonth: (m: string) => Promise<void>; go: (s: string) => void; open: (id: string) => void }

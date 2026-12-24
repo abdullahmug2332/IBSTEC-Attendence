@@ -1,9 +1,10 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto'
-import { NextResponse, type NextRequest } from 'next/server'
+import { NextResponse, after, type NextRequest } from 'next/server'
 import { COOKIE, MAX_AGE, checkPassword, failed, hashPassword, limit, makeSession, readSession, succeeded } from '@/lib/auth'
 import { DEFAULT_SETTINGS, LEAVE_TYPES, addDays, breakEvents, clock, distance, duration, evaluate, holidayOn, isWorkday, offset, range12, rulesFor, span, time12, todayOf, workDate, type Break, type Org, type Row, type Rules, type Settings } from '@/lib/calc'
 import { AppError, canWrite, isConfigured, readConfig, saveConfig, type Config, type Provider } from '@/lib/config'
 import { clientIp, ipAllowed, splitIps, validIp } from '@/lib/net'
+import { deviceId, pushKey, pushTo, validEndpoint } from '@/lib/push'
 import { TABLES, TABLE_NAMES, getStore, locked, openStore, type Store, type Table } from '@/lib/store'
 
 export const runtime = 'nodejs'
@@ -128,6 +129,7 @@ async function notify(store: Store, userIds: string[], title: string, body: stri
     await store.insert('notifications', userIds.map((userId) => ({ id: randomUUID(), userId, title, body: body.slice(0, 300), page, createdAt })))
     await trim(store, 'notifications', 1000)
   } catch (e) { console.error('Notification not saved', e) }
+  after(() => pushTo(store, userIds, { title, body: body.slice(0, 200), page })) // sent after the reply, so nobody waits for it
 }
 async function audit(store: Store, actor: string, action: string) {
   try {
@@ -190,7 +192,8 @@ async function getState({ req }: Ctx) {
   if (!(await store.all('users')).length) return setup
   const me = await currentUser(req, store)
   const { companyName, accent, defaultTheme, logo } = await settings(store)
-  return { setup: false, me: me ? publicUser(me) : null, companyName, accent, defaultTheme, logo }
+  const out = { setup: false, me: me ? publicUser(me) : null, companyName, accent, defaultTheme, logo }
+  return me ? withSession(req, me, out) : out // opening the app renews the sign-in
 }
 async function postSetup({ req, body }: Ctx) {
   if (process.env.NODE_ENV === 'production') {
@@ -279,7 +282,7 @@ async function getData({ req, store, me }: AuthCtx) {
     leaves: (await store.all('leaves')).filter(own).sort(newest), corrections: (await store.all('corrections')).filter(own).sort(newest),
     holidays: (await store.all('holidays')).filter(mine).sort((a, b) => a.date.localeCompare(b.date)),
     announcements: (await store.all('announcements')).filter(mine).sort(newest).slice(0, 50),
-    notifications: [...(await store.all('notifications')).filter((n) => n.userId === me.id), ...breakAlerts(me, users, attendance, org, at)].sort(newest).slice(0, 30), seenAt: me.seenAt,
+    notifications: [...(await store.all('notifications')).filter((n) => n.userId === me.id), ...breakAlerts(me, users, attendance, org, at)].sort(newest).slice(0, 30), seenAt: me.seenAt, pushKey: pushKey(),
   }
 }
 function checkPlace(req: NextRequest, s: Settings, body: Body) {
@@ -315,6 +318,18 @@ async function postCheck({ req, store, me, body }: AuthCtx) {
   await store.update('attendance', id, { checkOut: now, breakStart: '', ...evaluate(rules, { ...rec, checkOut: now }, off) })
   await tell(`${me.name} checked out`)
   return { message: `Checked out at ${time12(now)}` }
+}
+async function postDevice({ store, me, body }: AuthCtx) {
+  const endpoint = text(body.endpoint, 'Device address', 1000), p256dh = text(body.keys?.p256dh, 'Device key', 200), auth = text(body.keys?.auth, 'Device key', 100)
+  if (!validEndpoint(endpoint)) throw bad('This browser is not supported for phone alerts.')
+  const id = deviceId(endpoint), old = (await store.all('devices')).find((d) => d.id === id)
+  if (old?.userId === me.id && old.p256dh === p256dh && old.auth === auth) return
+  if (old) await store.update('devices', id, { userId: me.id, p256dh, auth })
+  else await store.insert('devices', [{ id, userId: me.id, endpoint, p256dh, auth, createdAt: new Date().toISOString() }])
+}
+async function deleteDevice({ store, me, body }: AuthCtx) {
+  const id = deviceId(String(body.endpoint ?? ''))
+  if ((await store.all('devices')).some((d) => d.id === id && d.userId === me.id)) await store.remove('devices', [id])
 }
 async function postSeen({ store, me }: AuthCtx) { await store.update('users', me.id, { seenAt: new Date().toISOString() }) }
 async function postCorrection({ store, me, body }: AuthCtx) {
@@ -502,7 +517,7 @@ async function postSettings({ store, body, me }: AuthCtx) {
 /* ---------- backup, restore, reset ---------- */
 async function getBackup({ store, me }: AuthCtx) {
   const tables: Record<string, Row[]> = {}
-  for (const t of TABLE_NAMES) if (t !== 'notifications') tables[t] = await store.all(t)
+  for (const t of TABLE_NAMES) if (t !== 'notifications' && t !== 'devices') tables[t] = await store.all(t)
   await audit(store, me.name, 'Downloaded a backup')
   return { app: 'daymark-attendance', version: 1, createdAt: new Date().toISOString(), tables }
 }
@@ -510,7 +525,7 @@ async function postRestore({ store, body, me }: AuthCtx) {
   if (body.app !== 'daymark-attendance' || typeof body.tables !== 'object' || !body.tables) throw bad('This is not a backup file from this software.')
   const plan: [Table, Row[]][] = []
   for (const t of TABLE_NAMES) {
-    if (t === 'notifications' || t === 'settings' || !Array.isArray(body.tables[t])) continue
+    if (t === 'notifications' || t === 'devices' || t === 'settings' || !Array.isArray(body.tables[t])) continue
     const old = await store.all(t), have = new Set(old.map((r) => r.id)), mails = new Set(t === 'users' ? old.map((u) => u.email.toLowerCase()) : [])
     const rows: Row[] = []
     for (const raw of body.tables[t]) {
@@ -541,7 +556,7 @@ async function postReset({ store, body, me }: AuthCtx) {
   for (const t of [...TABLE_NAMES.filter((x) => x !== 'users' && (x !== 'settings' || body.settings === 'on')), 'users' as const]) {
     const ids = (await store.all(t)).map((r) => r.id).filter((id) => id !== me.id)
     if (ids.length) await store.remove(t, ids)
-    if (t !== 'notifications' && t !== 'audit' && t !== 'settings') n += ids.length
+    if (!['notifications', 'devices', 'audit', 'settings'].includes(t)) n += ids.length
   }
   if (me.shiftId || me.teamId || me.seenAt) await store.update('users', me.id, { shiftId: '', teamId: '', seenAt: '' })
   await audit(store, me.name, `Reset the database (${n} records deleted)`)
@@ -585,7 +600,7 @@ const PUBLIC: Record<string, (c: Ctx) => Promise<unknown>> = {
   'GET state': getState, 'POST setup': (c) => locked(() => postSetup(c)), 'POST login': postLogin, 'POST logout': postLogout,
 }
 const MEMBER: Record<string, (c: AuthCtx) => Promise<unknown>> = {
-  'GET data': getData, 'POST check': postCheck, 'POST password': postPassword, 'POST seen': postSeen,
+  'GET data': getData, 'POST check': postCheck, 'POST password': postPassword, 'POST seen': postSeen, 'POST devices': postDevice, 'DELETE devices': deleteDevice,
   'POST leaves': postLeave, 'DELETE leaves': deleteLeave, 'POST corrections': postCorrection, 'DELETE corrections': deleteCorrection,
 }
 const ADMIN: Record<string, (c: AuthCtx) => Promise<unknown>> = {

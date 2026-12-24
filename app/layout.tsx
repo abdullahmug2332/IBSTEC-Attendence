@@ -7,28 +7,21 @@ import './globals.css'
 export const metadata: Metadata = {
   title: 'Attendance',
   description: 'A secure attendance and people operations workspace for your organization.',
-  applicationName: 'Daymark Attendance',
-  manifest: '/manifest.webmanifest',
-  appleWebApp: { capable: true, statusBarStyle: 'default', title: 'Daymark' },
-  icons: {
-    icon: [
-      { url: '/icon-light-32x32.png', media: '(prefers-color-scheme: light)' },
-      { url: '/icon-dark-32x32.png', media: '(prefers-color-scheme: dark)' },
-      { url: '/icon.svg', type: 'image/svg+xml' },
-    ],
-    apple: '/apple-icon.png',
-  },
+  applicationName: 'Attendance',
+  appleWebApp: { capable: true, statusBarStyle: 'default', title: 'Attendance' },
+  icons: { icon: { url: '/icon-32.png', sizes: '32x32', type: 'image/png' }, apple: '/apple-icon.png' },
+  robots: { index: false, follow: false },
 }
 
 export const viewport: Viewport = {
   themeColor: [{ media: '(prefers-color-scheme: light)', color: '#f4f6f8' }, { media: '(prefers-color-scheme: dark)', color: '#12181b' }],
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 5,
+  viewportFit: 'cover',
 }
 
 // Runs before the first paint, so a dark screen never flashes white.
-const THEME = `try{var t=localStorage.theme||localStorage.companyTheme||'system',c=localStorage.accent,d=document.documentElement;if(t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches))d.classList.add('dark');if(/^#[0-9a-f]{6}$/.test(c))d.style.setProperty('--brand-base',c);if(localStorage.accentInk)d.style.setProperty('--brand-ink',localStorage.accentInk==='dark'?'#10181b':'#ffffff')}catch(e){}`
+const THEME = `try{var t=localStorage.theme||localStorage.companyTheme||'system',c=localStorage.accent,d=document.documentElement;if(t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches))d.classList.add('dark');if(/^#[0-9a-f]{6}$/.test(c))d.style.setProperty('--brand-base',c);if(localStorage.accentInk)d.style.setProperty('--brand-ink',localStorage.accentInk==='dark'?'#10181b':'#ffffff')}catch(e){}addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.installEvent=e;dispatchEvent(new Event('installready'))})`
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (

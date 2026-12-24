@@ -28,6 +28,7 @@ export function EmployeePage(p: ViewProps & { id: string; back?: () => void }) {
     if (v === 'quarter') set(`${month(thisMonth, -2)}-01`, live.today)
     if (v === 'year') set(`${live.today.slice(0, 4)}-01-01`, live.today)
   }
+  useEffect(() => { if (period !== 'custom') choose(period) }, [live.today]) // a new day started while the page was open
   const user = data?.users.find((u) => u.id === id), s = useMemo(() => (data && user ? summarize(data, user, from, to) : null), [data, user, from, to])
   const goBack = back && <Button variant="ghost" size="sm" className="back" onClick={back}><ArrowLeft /> Employees</Button>
   if (!data || !user || !s) return <>{goBack}<p className={`surface table-empty ${err ? 'form-error' : ''}`}>{err || (data ? 'This employee was not found.' : 'Loading…')}</p></>

@@ -10,7 +10,9 @@ Attendance software with admin and employee accounts, check-in/out, leave, holid
 - **People:** employees, CSV import, own days off for one person
 - **Employee page:** `/employees/<id>` shows every total, chart and daily record of one person for any period up to a year; employees see their own under My record
 - **Requests:** leave with yearly balance, attendance corrections, both with admin approval
-- **Alerts:** live notifications (new data every 15 seconds), browser pop-ups while the site is open, reminders
+- **Alerts:** live notifications (new data every 15 to 20 seconds), phone alerts, reminders
+- **Phone app:** installs from the browser, opens full screen, keeps people signed in
+- **Search:** people and pages, also with Ctrl+K
 - **Rules:** office IP addresses and office location for check-in
 - **Reports:** any period, attendance %, summary and daily CSV, print or PDF
 - **Look:** light and dark theme, company color and logo
@@ -60,17 +62,33 @@ Create an empty database and a user with full rights on it, then enter the detai
 
 ## Put it on Vercel
 
-1. Import the GitHub repository in Vercel.
-2. Add these environment variables (see `.env.example`):
-   - `AUTH_SECRET`: 32+ random characters
-   - `SETUP_KEY`: a private word for the first setup
-   - `STORAGE_PROVIDER`: `sheets`
-   - `GOOGLE_CONTROL_SPREADSHEET_ID`: the part of the sheet link between `/d/` and `/edit`
-   - `GOOGLE_SERVICE_ACCOUNT_EMAIL`: `client_email` from the JSON file
-   - `GOOGLE_PRIVATE_KEY`: `private_key` from the JSON file
-3. Deploy, open the site, enter the setup key and create the admin.
+1. In Vercel choose **Add New > Project** and import the GitHub repository.
+2. Vercel deploys the production branch, normally `main`. Merge `full-app` into `main` first, or change it under **Settings > Git > Production Branch**.
+3. Add these under **Settings > Environment Variables**, for Production:
 
-Vercel has no permanent disk. JSON storage does not work there, and storage is changed with these variables, not on the Settings page. Copy your data first by switching storage on your own computer.
+| Name | Value |
+|---|---|
+| `AUTH_SECRET` | 32 or more random characters. Never change it later: everyone would be signed out and phone alerts would stop |
+| `SETUP_KEY` | A private word that you type once on the setup page |
+| `STORAGE_PROVIDER` | `sheets` |
+| `GOOGLE_CONTROL_SPREADSHEET_ID` | The link of the spreadsheet |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | The complete content of the Google key file |
+
+For MySQL set `STORAGE_PROVIDER` to `mysql` and add the `MYSQL_...` values from `.env.example`. The database must accept connections from the internet.
+
+4. Deploy, open the site, enter the setup key and create the admin. If the spreadsheet already has your data from your computer, the sign-in page opens instead.
+
+After you change a variable, deploy again. Vercel has no permanent disk: JSON storage does not work there, and storage is changed with these variables, not on the Settings page. To move data, switch the storage on your own computer first.
+
+## Install it on a phone
+
+The site must use HTTPS (Vercel always does).
+
+- **Android (Chrome):** tap **More > Install app**.
+- **iPhone (Safari):** tap **Share > Add to Home Screen**. Open the app from its icon and sign in there once.
+- **Alerts:** tap the bell, then **Turn on alerts**. On an iPhone this works only in the installed app.
+
+Leave decisions, corrections, announcements and check-ins reach the phone while the app is closed. Break alerts follow the clock, so they appear only while the app is open. People stay signed in until they sign out; deactivating an employee or setting a new password signs them out everywhere.
 
 ## On your own server
 
@@ -83,5 +101,6 @@ Set `SETUP_KEY` and `AUTH_SECRET`, then run `pnpm build` and `pnpm start`. Use H
 | `lib/calc.ts` | Late, half-day, absent and night-shift rules |
 | `lib/store.ts` | Google Sheets, MySQL and JSON storage |
 | `lib/config.ts`, `lib/auth.ts` | Encrypted settings, passwords, sessions |
+| `lib/push.ts`, `public/sw.js` | Phone alerts and the installed app |
 | `app/api/[...path]/route.ts` | All server actions and permissions |
 | `components/attendance/` | Screens (`employee.tsx` is the page of one person, `chart.tsx` the charts) |

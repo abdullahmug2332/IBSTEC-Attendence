@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Bell, Check, Plus, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { range12, time12, type Row } from '@/lib/calc'
+import { canPush, connectPush } from './device'
 import { Audience, TimeField } from './fields'
 import { Badge, Field, Form, Heading, Modal, Table, api, niceDate, when, type ViewProps } from './kit'
 
@@ -56,7 +57,8 @@ export function Alerts({ data, act, go }: ViewProps) {
   return (
     <div className="panel-wrap" onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node)) setOpen(false) }}>
       <Button variant="ghost" size="icon" className="bell" aria-label={`Notifications, ${fresh} new`} aria-expanded={open} onClick={() => { setOpen(!open); if (!open) { setLine(data.seenAt); if (fresh) act(() => api('seen', 'POST')) } }}><Bell />{fresh > 0 && <i>{fresh > 9 ? '9+' : fresh}</i>}</Button>
-      {open && <div className="alerts" role="region" aria-label="Notifications"><header>Notifications{perm === 'default' && <Button size="xs" variant="outline" onClick={() => Notification.requestPermission().then(setPerm)}>Turn on pop-ups</Button>}</header>
+      {open && <div className="alerts" role="region" aria-label="Notifications"><header>Notifications{perm === 'default' && <Button size="xs" variant="outline" onClick={() => Notification.requestPermission().then((r) => { setPerm(r); if (r === 'granted') act(() => connectPush(data.pushKey), 'Alerts are on for this device') })}>Turn on alerts</Button>}</header>
+        {perm === 'denied' && <p className="muted">Alerts are blocked. Allow notifications for this site in your browser settings.</p>}{perm === 'granted' && !canPush() && <p className="muted">This browser shows alerts only while the app is open.</p>}
         {data.notifications.map((n) => <button key={n.id} className={n.createdAt > line ? 'new' : ''} onClick={() => { setOpen(false); go(n.page) }}><strong>{n.title}</strong><span>{n.body}</span><small>{when(n.createdAt, data.settings.timezone)}</small></button>)}
         {!data.notifications.length && <p className="muted">No notifications yet.</p>}</div>}
     </div>

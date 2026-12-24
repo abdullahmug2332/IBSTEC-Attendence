@@ -37,13 +37,20 @@ export function secret(): string {
 }
 const key = () => createHash('sha256').update(`config:${secret()}`).digest()
 
+/** Accepts a pasted value with quotes around it. */
+const env = (name: string) => (process.env[name] ?? '').trim().replace(/^(["'])([\s\S]*)\1$/, '$2')
 function envConfig(): Config {
   const e = process.env
+  let account: { client_email?: string; private_key?: string } = {}
+  if (env('GOOGLE_SERVICE_ACCOUNT_JSON')) {
+    try { account = JSON.parse(env('GOOGLE_SERVICE_ACCOUNT_JSON')) } catch { throw new AppError(503, 'GOOGLE_SERVICE_ACCOUNT_JSON is not valid. Paste the complete content of the Google key file.') }
+  }
+  const sheet = env('GOOGLE_CONTROL_SPREADSHEET_ID')
   return {
     provider: (['sheets', 'mysql', 'json'].includes(e.STORAGE_PROVIDER ?? '') ? e.STORAGE_PROVIDER : 'sheets') as Provider,
     sheets: {
-      spreadsheetId: e.GOOGLE_CONTROL_SPREADSHEET_ID ?? '', clientEmail: e.GOOGLE_SERVICE_ACCOUNT_EMAIL ?? '',
-      privateKey: (e.GOOGLE_PRIVATE_KEY ?? '').replace(/\\n/g, '\n'),
+      spreadsheetId: sheet.match(/\/d\/([\w-]+)/)?.[1] ?? sheet, clientEmail: account.client_email || env('GOOGLE_SERVICE_ACCOUNT_EMAIL'),
+      privateKey: (account.private_key || env('GOOGLE_PRIVATE_KEY')).replace(/\\n/g, '\n'),
     },
     mysql: {
       host: e.MYSQL_HOST ?? '', port: Number(e.MYSQL_PORT) || 3306, user: e.MYSQL_USER ?? '',

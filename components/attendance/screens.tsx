@@ -1,6 +1,7 @@
 'use client'
 import { useState, type ReactNode } from 'react'
 import { api, Field, Form, PasswordField } from './kit'
+import { InstallApp } from './device'
 import { StorageFields, storageBody } from './storage-form'
 
 export function BrandMark({ logo }: { logo?: string }) { return logo ? <img className="brand-logo" src={logo} alt="" /> : <div className="brand-mark" aria-hidden="true"><span /><span /><span /><span /></div> }
@@ -15,7 +16,8 @@ export function Login({ company, logo, message, done }: { company: string; logo:
         <Field label="Email" name="email" type="email" autoComplete="username" required autoFocus />
         <PasswordField label="Password" name="password" autoComplete="current-password" required />
       </Form>
-      <p className="muted small">Forgot your password? Ask your admin to set a new one.</p>
+      <p className="muted small">Forgot your password? Ask your admin to set a new one. You stay signed in until you sign out.</p>
+      <InstallApp />
     </Center>
   )
 }

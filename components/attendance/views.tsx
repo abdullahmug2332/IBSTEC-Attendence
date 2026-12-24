@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, Download, Fingerprint, LogOut, Pencil, Plus, Printer, Trash2, Upload, Users, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { LEAVE_TYPES, addDays, balances, breakStates, clock, dateRange, dayStatus, duration, hours, isWorkday, lateBy, leaveDays, monthDays, offset, range12, rulesFor, span, summarize, time12, todayOf, weekday, worked, type Row } from '@/lib/calc'
@@ -184,6 +184,10 @@ export function AttendanceModal({ data, edit, act, onClose }: { data: Data; edit
 export function Attendance(p: ViewProps) {
   const { data, admin, act, setMonth, open } = p
   const [day, setDay] = useState(data.today), [edit, setEdit] = useState<{ u: Row; r?: Row; day: string } | null>(null), [fix, setFix] = useState(''), [team, setTeam] = useState('')
+  const shown = useRef(data.today)
+  useEffect(() => { // the app may stay open for days: move on when a new day starts
+    if (shown.current !== data.today) { if (day === shown.current) setDay(data.today); shown.current = data.today }
+  }, [data.today, day])
   const rows = admin
     ? data.users.filter((u) => inTeam(u, team) && (u.active === 'yes' || data.attendance.some((a) => a.userId === u.id && a.date === day))).map((u) => ({ u, day }))
     : monthDays(data.month).filter((d) => d <= data.today).reverse().map((d) => ({ u: data.me, day: d }))
@@ -244,8 +248,9 @@ export function Calendar({ data, admin, act, setMonth }: ViewProps) {
 }
 
 export function Reports({ data: live, open }: ViewProps) {
-  const first = `${live.today.slice(0, 7)}-01`
+  const first = `${live.today.slice(0, 7)}-01`, shown = useRef(live.today)
   const [from, setFrom] = useState(first), [to, setTo] = useState(live.today), [team, setTeam] = useState(''), [data, setData] = useState<Data>(live), [err, setErr] = useState('')
+  useEffect(() => { if (shown.current !== live.today) { if (to === shown.current) setTo(live.today); shown.current = live.today } }, [live.today, to])
   useEffect(() => {
     let on = true
     if (from && to) api<Data>(`data?from=${from}&to=${to}`).then((d) => { if (on) { setData(d); setErr('') } }, (e) => on && setErr(e.message))
