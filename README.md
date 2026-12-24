@@ -38,6 +38,11 @@ A production-ready Attendance Management PWA for small organizations, built with
 - `pnpm dev` — development server
 - `pnpm build` — production build
 - `pnpm start` — production server
+- `pnpm preview:sheets` — local Google Sheets stand-in for offline development/preview (persists to `.preview-data/sheets.json`)
 - `pnpm exec tsc --noEmit` — TypeScript check
+
+### Offline preview data
+
+To run the app without live Google credentials, run `pnpm dev:preview` instead of `pnpm dev`. It starts the local Sheets stand-in (`pnpm preview:sheets`, port 4010, data in `.preview-data/sheets.json`) and Next.js with the OAuth token and Sheets API endpoints redirected to it, then you complete `/setup` as usual with any spreadsheet URL. Production (`pnpm build` / `pnpm start`) never uses these overrides and always talks to real Google Sheets.
 
 More documentation: [PROJECT_PROGRESS.md](./PROJECT_PROGRESS.md), [GOOGLE_SHEETS_SETUP.md](./GOOGLE_SHEETS_SETUP.md), [ENVIRONMENT_SETUP.md](./ENVIRONMENT_SETUP.md), [DEPLOYMENT.md](./DEPLOYMENT.md), [SECURITY.md](./SECURITY.md).
