@@ -4,12 +4,14 @@ import { hashPassword } from '@/lib/auth/password'
 import { AuthorizationError, requireRole } from '@/lib/auth/authorization'
 import type { SheetRecord } from '@/lib/sheets/repositories'
 import { getOperationalStore } from '@/lib/storage/repositories'
+import { publicEmployee, type AttendanceRow, type EmployeeRow, type LeaveRow } from '@/lib/workforce'
+import { readOperationalSettings } from '@/lib/settings'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 type Employee = SheetRecord & { id: string; employeeId: string; fullName: string; email: string; phone: string; departmentId: string; designation: string; joiningDate: string; role: string; status: string }
-type Department = SheetRecord & { id: string; status: string }
+type Department = SheetRecord & { id: string; name: string; status: string }
 
 function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: { 'cache-control': 'no-store, max-age=0' } })
@@ -18,6 +20,33 @@ function json(body: unknown, status = 200) {
 function sameOrigin(request: NextRequest) {
   const origin = request.headers.get('origin')
   return Boolean(origin && origin === new URL(request.url).origin)
+}
+
+export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    await requireRole('admin')
+    const { id } = await params
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: 'Employee not found.' }, 404)
+    const store = await getOperationalStore()
+    const [employees, departments, attendance, leaves, settings] = await Promise.all([
+      store.list<EmployeeRow>('Employees'),
+      store.list<Department>('Departments'),
+      store.list<AttendanceRow>('Attendance'),
+      store.list<LeaveRow>('Leaves'),
+      readOperationalSettings(store),
+    ])
+    const employee = employees.find((record) => record.id === id && record.role === 'employee')
+    if (!employee) return json({ error: 'Employee not found.' }, 404)
+    return json({
+      employee: { ...publicEmployee(employee), departmentName: departments.find((department) => department.id === employee.departmentId)?.name ?? '' },
+      attendance: attendance.filter((record) => record.employeeId === employee.employeeId).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 120),
+      leaves: leaves.filter((leave) => leave.employeeId === employee.employeeId).sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')).slice(0, 50),
+      timezone: settings.timezone,
+    })
+  } catch (error) {
+    if (error instanceof AuthorizationError) return json({ error: error.message }, error.status)
+    return json({ error: 'Employee details could not be loaded.' }, 503)
+  }
 }
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {

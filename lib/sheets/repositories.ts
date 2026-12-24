@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { appendValues, batchUpdateValues, createSheets, readValues, updateValues } from '@/lib/sheets/google'
+import { appendValues, batchUpdateSpreadsheet, batchUpdateValues, createSheets, getSpreadsheetInfo, readValues, updateValues } from '@/lib/sheets/google'
 
 export const CONTROL_TABLES = {
   Control: ['key', 'value', 'updatedAt'],
@@ -160,6 +160,22 @@ export async function updateRecordById(spreadsheetId: string, table: keyof typeo
     return { range: `${table}!${columnName(column)}${rowNumber}`, values: [[value ?? '']] }
   })
   if (updates.length) await batchUpdateValues(spreadsheetId, updates)
+  return true
+}
+
+export async function deleteRecordById(spreadsheetId: string, table: keyof typeof OPERATIONAL_TABLES | keyof typeof CONTROL_TABLES, id: string) {
+  const headers = (OPERATIONAL_TABLES as Record<string, readonly string[]>)[table] ?? (CONTROL_TABLES as Record<string, readonly string[]>)[table]
+  if (!headers || !headers.includes('id')) throw new Error('This data table does not support row removal.')
+  const rows = await readValues(spreadsheetId, `${table}!A:Z`)
+  const idColumn = rows[0]?.indexOf('id') ?? -1
+  if (idColumn < 0) throw new Error('The target sheet does not contain record IDs.')
+  const dataOffset = rows.slice(1).findIndex((row) => String(row[idColumn] ?? '') === id)
+  if (dataOffset < 0) return false
+  const rowNumber = dataOffset + 2
+  const info = await getSpreadsheetInfo(spreadsheetId)
+  const sheetId = (info.sheets ?? []).find((sheet) => sheet.properties?.title === table)?.properties?.sheetId
+  if (sheetId === undefined) throw new Error('The target tab could not be found.')
+  await batchUpdateSpreadsheet(spreadsheetId, [{ deleteDimension: { range: { sheetId, dimension: 'ROWS', startIndex: rowNumber - 1, endIndex: rowNumber } } }])
   return true
 }
 

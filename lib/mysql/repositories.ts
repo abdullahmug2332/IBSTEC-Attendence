@@ -52,6 +52,22 @@ export async function updateMysqlRecordById(config: MysqlConnectionConfig, table
   return (rows as RowDataPacket[]).length > 0
 }
 
+export async function deleteMysqlRecordById(config: MysqlConnectionConfig, table: OperationalTableName, id: string) {
+  const spec = specFor(table)
+  const pool = getMysqlPool(config)
+  const [result] = await pool.execute(`DELETE FROM \`${spec.name}\` WHERE \`${spec.primaryKey}\` = ?`, [id])
+  if ((result as ResultSetHeader).affectedRows > 0) return true
+  return false
+}
+
+export async function replaceMysqlTable(config: MysqlConnectionConfig, table: OperationalTableName, records: Record<string, unknown>[]) {
+  const spec = specFor(table)
+  const pool = getMysqlPool(config)
+  await pool.query(`DELETE FROM \`${spec.name}\``)
+  if (!records.length) return 0
+  return upsertMysqlRecords(config, table, records)
+}
+
 export async function upsertMysqlRecords(config: MysqlConnectionConfig, table: OperationalTableName, records: Record<string, unknown>[]) {
   if (!records.length) return 0
   const spec = specFor(table)

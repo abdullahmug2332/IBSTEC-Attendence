@@ -3,8 +3,9 @@ import 'server-only'
 import { createSign } from 'node:crypto'
 
 const SHEETS_SCOPE = 'https://www.googleapis.com/auth/spreadsheets'
-const TOKEN_URL = 'https://oauth2.googleapis.com/token'
-const API_BASE = 'https://sheets.googleapis.com/v4/spreadsheets'
+// Endpoint overrides exist for local integration tests against a mock Sheets server.
+const TOKEN_URL = process.env.GOOGLE_OAUTH_TOKEN_URL || 'https://oauth2.googleapis.com/token'
+const API_BASE = process.env.GOOGLE_SHEETS_API_BASE || 'https://sheets.googleapis.com/v4/spreadsheets'
 
 type GoogleTokenResponse = { access_token: string; expires_in: number; token_type: string }
 type SpreadsheetInfo = { spreadsheetId: string; properties?: { title?: string }; sheets?: Array<{ properties?: { sheetId: number; title: string } }> }
@@ -98,11 +99,22 @@ export async function updateValues(spreadsheetId: string, range: string, values:
   })
 }
 
+export async function clearValues(spreadsheetId: string, range: string) {
+  return sheetsFetch<{ clearedRange?: string }>(spreadsheetId, `/values/${encodeURIComponent(range)}:clear`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
+}
+
 export async function batchUpdateValues(spreadsheetId: string, data: Array<{ range: string; values: unknown[][] }>) {
   return sheetsFetch(spreadsheetId, '/values:batchUpdate', {
     method: 'POST',
     body: JSON.stringify({ valueInputOption: 'RAW', data: data.map((entry) => ({ ...entry, majorDimension: 'ROWS' })) }),
   })
+}
+
+export async function batchUpdateSpreadsheet(spreadsheetId: string, requests: unknown[]) {
+  return sheetsFetch<unknown>(spreadsheetId, ':batchUpdate', { method: 'POST', body: JSON.stringify({ requests }) })
 }
 
 export async function createSheets(spreadsheetId: string, titles: string[]) {

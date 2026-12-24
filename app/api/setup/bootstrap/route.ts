@@ -17,9 +17,9 @@ function sameOrigin(request: NextRequest) {
 }
 
 function validSetupToken(request: NextRequest) {
-  const expected = process.env.ATTENDANCE_SETUP_TOKEN
-  const provided = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '')
-  if (!expected || Buffer.byteLength(expected) < 32 || !provided || Buffer.byteLength(expected) !== Buffer.byteLength(provided)) return false
+  const expected = process.env.ATTENDANCE_SETUP_TOKEN?.trim()
+  const provided = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '').trim()
+  if (!expected || Buffer.byteLength(expected) < 8 || !provided || Buffer.byteLength(expected) !== Buffer.byteLength(provided)) return false
   return timingSafeEqual(Buffer.from(expected), Buffer.from(provided))
 }
 
@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
   const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : ''
   const password = typeof input.password === 'string' ? input.password : ''
   const sheetUrl = typeof input.spreadsheetUrl === 'string' ? input.spreadsheetUrl.trim() : ''
-  if (!fullName || fullName.length > 100 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254 || password.length < 12 || Buffer.byteLength(password, 'utf8') > 1024 || !sheetUrl) {
+  if (!fullName || fullName.length > 100 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || password.length < 12 || Buffer.byteLength(password, 'utf8') > 1024 || !sheetUrl) {
     return response({ error: 'Check the name, email, password, and spreadsheet URL.' }, 400)
   }
   if (process.env.BETTER_AUTH_SECRET?.length && Buffer.byteLength(process.env.BETTER_AUTH_SECRET, 'utf8') < 32) return response({ error: 'Session secret must be at least 32 bytes.' }, 503)

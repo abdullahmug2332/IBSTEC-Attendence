@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { hashPassword, verifyPassword } from '@/lib/auth/password'
-import { registerLoginAttempt } from '@/lib/auth/login-limits'
+import { checkLoginAllowed, recordFailedLogin } from '@/lib/auth/login-limits'
 import { getServerSession, issueSession, revokeCurrentSession } from '@/lib/auth/session'
 import { findEmployeeByEmail } from '@/lib/auth/users'
+import { readSecuritySettings } from '@/lib/security-settings'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -41,12 +42,16 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    if (!await registerLoginAttempt(email)) return json({ error: 'Too many sign-in attempts. Try again in 15 minutes.' }, 429)
+    if (!await checkLoginAllowed(email)) {
+      const { loginWindowMinutes } = await readSecuritySettings()
+      return json({ error: `Too many failed sign-in attempts. Try again in ${loginWindowMinutes} minutes.` }, 429)
+    }
     const employee = await findEmployeeByEmail(email)
     const passwordMatches = employee
       ? await verifyPassword(password, employee.passwordHash)
       : (await hashPassword(password.padEnd(12, 'x')), false)
     if (!employee || !passwordMatches || employee.status.toLowerCase() !== 'active' || !['admin', 'employee'].includes(employee.role)) {
+      await recordFailedLogin(email)
       return json({ error: 'Email or password is incorrect.' }, 401)
     }
     const user = await issueSession(employee)

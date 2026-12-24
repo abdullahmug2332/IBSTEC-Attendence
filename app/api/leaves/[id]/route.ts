@@ -22,15 +22,16 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   if (!sameOrigin(request)) return json({ error: 'Request origin could not be verified.' }, 403)
   if (Number(request.headers.get('content-length') ?? 0) > 8_192) return json({ error: 'Request is too large.' }, 413)
   try {
-    const reviewer = await requireRole('admin')
+    const actor = await requireRole('admin', 'employee')
     const { id } = await params
     if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: 'Leave request not found.' }, 404)
     let body: unknown
     try { body = await request.json() } catch { return json({ error: 'Enter a decision.' }, 400) }
-    if (!body || typeof body !== 'object') return json({ error: 'Enter a decision.' }, 400)
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'Enter a decision.' }, 400)
     const input = body as Record<string, unknown>
-    if (Object.keys(input).some((key) => !['status', 'rejectionReason'].includes(key)) || !['approved', 'rejected'].includes(String(input.status))) return json({ error: 'Choose approve or reject.' }, 400)
-    const status = String(input.status)
+    if (Object.keys(input).some((key) => !['status', 'rejectionReason'].includes(key))) return json({ error: 'The request contains unsupported fields.' }, 400)
+    const status = String(input.status ?? '')
+    if (!['approved', 'rejected', 'cancelled'].includes(status)) return json({ error: 'Choose approve, reject, or cancel.' }, 400)
     const rejectionReason = typeof input.rejectionReason === 'string' ? input.rejectionReason.trim() : ''
     if (status === 'rejected' && (rejectionReason.length < 3 || rejectionReason.length > 500)) return json({ error: 'Enter a rejection reason between 3 and 500 characters.' }, 400)
 
@@ -38,22 +39,33 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const leaves = await store.list<Leave>('Leaves')
     const leave = leaves.find((record) => record.id === id)
     if (!leave) return json({ error: 'Leave request not found.' }, 404)
-    if (leave.status.toLowerCase() !== 'pending') return json({ error: 'This request has already been reviewed.' }, 409)
-    if (status === 'approved') {
-      const conflict = leaves.some((record) => record.id !== id && record.employeeId === leave.employeeId && record.status.toLowerCase() === 'approved' && leave.startDate <= record.endDate && leave.endDate >= record.startDate)
-      if (conflict) return json({ error: 'This request overlaps an already approved leave.' }, 409)
+
+    if (actor.role === 'employee') {
+      if (status !== 'cancelled') return json({ error: 'Employees can only cancel their own pending requests.' }, 403)
+      if (leave.employeeId !== actor.employeeId) return json({ error: 'You can only cancel your own leave requests.' }, 403)
+      if (leave.status.toLowerCase() !== 'pending') return json({ error: 'Only pending requests can be cancelled.' }, 409)
+    } else {
+      if (status === 'cancelled') return json({ error: 'Administrators approve or reject requests; employees cancel their own.' }, 400)
+      if (leave.status.toLowerCase() !== 'pending') return json({ error: 'This request has already been reviewed.' }, 409)
+      if (status === 'approved') {
+        const conflict = leaves.some((record) => record.id !== id && record.employeeId === leave.employeeId && record.status.toLowerCase() === 'approved' && leave.startDate <= record.endDate && leave.endDate >= record.startDate)
+        if (conflict) return json({ error: 'This request overlaps an already approved leave.' }, 409)
+      }
     }
 
     const reviewedAt = new Date().toISOString()
-    const patch = { status, reviewedBy: reviewer.id, reviewedAt, rejectionReason: status === 'rejected' ? rejectionReason : '' }
+    const patch = { status, reviewedBy: actor.id, reviewedAt, rejectionReason: status === 'rejected' ? rejectionReason : '' }
     if (!await store.update('Leaves', id, patch)) return json({ error: 'Leave request could not be updated.' }, 409)
     let auditRecorded = true
     try {
-      await store.append('AuditLogs', { id: randomUUID(), userId: reviewer.id, userRole: 'admin', action: `leave.${status}`, recordId: id, timestamp: reviewedAt, summary: `${status === 'approved' ? 'Approved' : 'Rejected'} leave request for employee ${leave.employeeId}.` })
+      await store.append('AuditLogs', {
+        id: randomUUID(), userId: actor.id, userRole: actor.role, action: `leave.${status}`, recordId: id, timestamp: reviewedAt,
+        summary: `${status === 'cancelled' ? 'Cancelled' : status === 'approved' ? 'Approved' : 'Rejected'} leave request for employee ${leave.employeeId}.`,
+      })
     } catch { auditRecorded = false }
     return json({ updated: true, status, auditRecorded })
   } catch (error) {
     if (error instanceof AuthorizationError) return json({ error: error.message }, error.status)
-    return json({ error: 'Leave request could not be reviewed. Check the data source connection and try again.' }, 503)
+    return json({ error: 'Leave request could not be updated. Check the data source connection and try again.' }, 503)
   }
 }

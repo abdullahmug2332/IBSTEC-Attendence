@@ -5,9 +5,9 @@ import { cookies } from 'next/headers'
 import { initializeControlTables, type SheetRecord } from '@/lib/sheets/repositories'
 import { readValues, appendValues, updateValues } from '@/lib/sheets/google'
 import { getOperationalStore } from '@/lib/storage/repositories'
+import { readSecuritySettings } from '@/lib/security-settings'
 
 export const SESSION_COOKIE = 'daymark_session'
-const SESSION_HOURS = 8
 export type UserRole = 'admin' | 'employee'
 export type AuthenticatedUser = { id: string; employeeId: string; fullName: string; email: string; role: UserRole; departmentId: string }
 type EmployeeRow = SheetRecord & { id: string; employeeId: string; fullName: string; email: string; role: string; status: string; departmentId: string }
@@ -35,7 +35,8 @@ export async function issueSession(employee: EmployeeRow) {
   await initializeControlTables()
   const token = randomBytes(32).toString('base64url')
   const now = new Date()
-  const expires = new Date(now.getTime() + SESSION_HOURS * 60 * 60 * 1000)
+  const { sessionHours } = await readSecuritySettings()
+  const expires = new Date(now.getTime() + sessionHours * 60 * 60 * 1000)
   await appendValues(id, 'Sessions!A:F', [[digest(token), employee.id, employee.role, expires.toISOString(), now.toISOString(), '']])
   const jar = await cookies()
   jar.set(SESSION_COOKIE, token, {

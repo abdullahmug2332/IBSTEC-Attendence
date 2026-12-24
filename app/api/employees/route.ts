@@ -29,8 +29,11 @@ export async function GET() {
   try {
     await requireRole('admin')
     const store = await getOperationalStore()
-    const employees = await store.list<Employee>('Employees')
-    return json({ employees: employees.filter((employee) => employee.role === 'employee').map(publicEmployee).sort((a, b) => a.fullName.localeCompare(b.fullName)) })
+    const [employees, departments] = await Promise.all([store.list<Employee>('Employees'), store.list<Department>('Departments')])
+    const departmentNames = new Map(departments.map((department) => [department.id, department.name]))
+    return json({
+      employees: employees.filter((employee) => employee.role === 'employee').map(publicEmployee).map((employee) => ({ ...employee, departmentName: departmentNames.get(employee.departmentId) ?? '' })).sort((a, b) => a.fullName.localeCompare(b.fullName)),
+    })
   } catch (error) {
     if (error instanceof AuthorizationError) return json({ error: error.message }, error.status)
     return json({ error: 'Employee records could not be loaded.' }, 503)
