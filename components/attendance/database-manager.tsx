@@ -190,7 +190,7 @@ export default function DatabaseManager() {
   return (
     <section className="database-manager" aria-labelledby="database-title">
       <div className="page-heading section-view">
-        <div><p className="eyebrow">DAYMARK / DATABASE</p><h1 id="database-title">Database management<span className="heading-period">.</span></h1><p className="page-subtitle">Inspect the active Google Sheets workspace, switch spreadsheets, and export or restore JSON backups.</p></div>
+        <div><p className="eyebrow">IBSTEC / DATABASE</p><h1 id="database-title">Database management<span className="heading-period">.</span></h1><p className="page-subtitle">Inspect the active Google Sheets workspace, switch spreadsheets, and export or restore JSON backups.</p></div>
         <span className={`storage-active-badge ${db?.backend === 'mysql' ? 'is-mysql' : ''}`}><i />{db?.backend === 'mysql' ? 'MySQL active' : 'Google Sheets active'}</span>
       </div>
 

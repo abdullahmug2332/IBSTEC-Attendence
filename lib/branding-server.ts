@@ -6,7 +6,7 @@ import { readOperationalSettings, type OperationalSettings } from './settings'
 import type { OperationalStore } from './storage/repositories'
 
 export const DEFAULT_BRANDING: PublicBranding = {
-  organizationName: 'Daymark',
+  organizationName: 'IBSTEC',
   organizationLogo: '',
   organizationTagline: 'Attendance workspace',
   organizationWebsite: '',

@@ -246,7 +246,7 @@ async function buildPdf(report: ReportData) {
 
 export async function exportReport(report: ReportData, format: ExportFormat) {
   const stamp = `${report.from}_to_${report.to}`
-  if (format === 'csv') return { filename: `daymark-${report.type}-${stamp}.csv`, contentType: 'text/csv; charset=utf-8', body: Buffer.from(buildCsv(report), 'utf8') }
-  if (format === 'xlsx') return { filename: `daymark-${report.type}-${stamp}.xlsx`, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: await buildXlsx(report) }
-  return { filename: `daymark-${report.type}-${stamp}.pdf`, contentType: 'application/pdf', body: await buildPdf(report) }
+  if (format === 'csv') return { filename: `ibstec-${report.type}-${stamp}.csv`, contentType: 'text/csv; charset=utf-8', body: Buffer.from(buildCsv(report), 'utf8') }
+  if (format === 'xlsx') return { filename: `ibstec-${report.type}-${stamp}.xlsx`, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: await buildXlsx(report) }
+  return { filename: `ibstec-${report.type}-${stamp}.pdf`, contentType: 'application/pdf', body: await buildPdf(report) }
 }

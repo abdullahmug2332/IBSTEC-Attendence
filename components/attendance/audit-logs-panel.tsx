@@ -33,7 +33,7 @@ export default function AuditLogsPanel() {
   return (
     <section className="audit-panel" aria-labelledby="audit-title">
       <div className="page-heading section-view">
-        <div><p className="eyebrow">DAYMARK / AUDIT</p><h1 id="audit-title">Audit logs<span className="heading-period">.</span></h1><p className="page-subtitle">A read-only history of sensitive changes. Employees cannot modify audit records.</p></div>
+        <div><p className="eyebrow">IBSTEC / AUDIT</p><h1 id="audit-title">Audit logs<span className="heading-period">.</span></h1><p className="page-subtitle">A read-only history of sensitive changes. Employees cannot modify audit records.</p></div>
         <div className="employee-count"><ScrollText aria-hidden="true" /><span>{data?.total ?? 0} entries</span></div>
       </div>
 

@@ -13,8 +13,8 @@ const THEME_INIT_SCRIPT = `(function(){try{var e=document.documentElement;var s=
 
 export async function generateMetadata(): Promise<Metadata> {
   const branding = await readPublicBranding()
-  const brandName = branding.organizationName || 'Daymark'
-  const displayName = brandName.toLowerCase() === 'daymark' ? 'Daymark' : brandName
+  const brandName = branding.organizationName || 'IBSTEC'
+  const displayName = brandName.toLowerCase() === 'ibstec' ? 'IBSTEC' : brandName
   const description = branding.organizationTagline
     ? `${branding.organizationTagline}. Secure attendance and people operations workspace.`
     : 'A secure attendance and people operations workspace for your organization.'

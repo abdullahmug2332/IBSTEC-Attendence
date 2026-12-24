@@ -4,7 +4,7 @@ import { isBootstrapComplete } from '@/lib/auth/bootstrap'
 import { redirect } from 'next/navigation'
 
 export const dynamic = 'force-dynamic'
-export const metadata = { title: 'Set up workspace — Daymark Attendance' }
+export const metadata = { title: 'Set up workspace — IBSTEC Attendance' }
 
 export default async function SetupPage() {
   const session = await getServerSession()

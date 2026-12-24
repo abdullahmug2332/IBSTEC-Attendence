@@ -164,7 +164,7 @@ export default function ShiftManager() {
     <section className="employee-manager" aria-labelledby="shifts-title">
       <div className="page-heading section-view">
         <div>
-          <p className="eyebrow">DAYMARK / WORKFORCE</p>
+          <p className="eyebrow">IBSTEC / WORKFORCE</p>
           <h1 id="shifts-title">Teams &amp; shift timings<span className="heading-period">.</span></h1>
           <p className="page-subtitle">Create shift timings, including 24-hour and overnight cover, then assign them to whole teams or individual employees.</p>
         </div>

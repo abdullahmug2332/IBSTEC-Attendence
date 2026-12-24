@@ -109,7 +109,7 @@ export default function BootstrapForm({ enabled }: { enabled: boolean }) {
 
   return (
     <main className="login-page bootstrap-page">
-      <div className="login-brand"><span className="login-mark"><i /><i /><i /><i /></span><span>daymark<span>.</span></span></div>
+      <div className="login-brand"><span className="login-mark"><i /><i /><i /><i /></span><span>IBSTEC<span>.</span></span></div>
       <section className="login-card bootstrap-card" aria-labelledby="setup-title">
         <div className="login-lock"><ShieldCheck aria-hidden="true" /></div>
         <p className="login-kicker">ONE-TIME ORGANIZATION SETUP</p>

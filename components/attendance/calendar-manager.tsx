@@ -117,7 +117,7 @@ export default function CalendarManager() {
   return (
     <section className="calendar-manager" aria-labelledby="calendar-title">
       <div className="page-heading section-view">
-        <div><p className="eyebrow">DAYMARK / CALENDAR</p><h1 id="calendar-title">Working days & holidays<span className="heading-period">.</span></h1><p className="page-subtitle">Weekends and holidays are never counted as absences. Calendar changes apply immediately.</p></div>
+        <div><p className="eyebrow">IBSTEC / CALENDAR</p><h1 id="calendar-title">Working days & holidays<span className="heading-period">.</span></h1><p className="page-subtitle">Weekends and holidays are never counted as absences. Calendar changes apply immediately.</p></div>
         <div className="employee-count"><CalendarDays aria-hidden="true" /><span>{upcoming.length} upcoming {upcoming.length === 1 ? 'holiday' : 'holidays'}</span></div>
       </div>
 

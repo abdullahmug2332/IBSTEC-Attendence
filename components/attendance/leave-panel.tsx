@@ -114,7 +114,7 @@ export default function LeavePanel({ role }: LeavePanelProps) {
   return (
     <section className="leave-panel" aria-labelledby="leave-title">
       <header className="leave-panel-heading">
-        <div><p className="eyebrow">DAYMARK / TIME OFF</p><h1 id="leave-title">{role === 'admin' ? 'Leave requests' : 'My leave'}<span className="heading-period">.</span></h1><p className="page-subtitle">{role === 'admin' ? 'Review and record your team’s time-off requests.' : 'Request time off and follow its review status.'}</p></div>
+        <div><p className="eyebrow">IBSTEC / TIME OFF</p><h1 id="leave-title">{role === 'admin' ? 'Leave requests' : 'My leave'}<span className="heading-period">.</span></h1><p className="page-subtitle">{role === 'admin' ? 'Review and record your team’s time-off requests.' : 'Request time off and follow its review status.'}</p></div>
         <span className="leave-count">{pendingCount} pending</span>
       </header>
 

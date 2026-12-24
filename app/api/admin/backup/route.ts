@@ -27,19 +27,19 @@ export async function GET(request: NextRequest) {
     const params = request.nextUrl.searchParams
     const template = params.get('template')
     if (template === 'json') {
-      return attachment(JSON.stringify(buildJsonTemplate(), null, 2), 'application/json; charset=utf-8', 'daymark-json-template.json')
+      return attachment(JSON.stringify(buildJsonTemplate(), null, 2), 'application/json; charset=utf-8', 'ibstec-json-template.json')
     }
     if (template === 'sheets') {
       const sheets = (Object.entries(OPERATIONAL_TABLES) as Array<[string, readonly string[]]>).map(([name, headers]) => ({ name, headers }))
       const workbook = await buildWorkbook(sheets)
-      return attachment(workbook, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'daymark-google-sheets-template.xlsx')
+      return attachment(workbook, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'ibstec-google-sheets-template.xlsx')
     }
     const { categories, error } = parseCategories(params.get('categories'))
     if (error) return json({ error }, 400)
     const store = await getOperationalStore()
     const backup = await buildBackup(store, categories)
     const stamp = new Date().toISOString().slice(0, 10)
-    return attachment(JSON.stringify(backup, null, 2), 'application/json; charset=utf-8', `daymark-backup-${stamp}.json`)
+    return attachment(JSON.stringify(backup, null, 2), 'application/json; charset=utf-8', `ibstec-backup-${stamp}.json`)
   } catch (error) {
     return errorResponse(error, 'The backup could not be exported.')
   }

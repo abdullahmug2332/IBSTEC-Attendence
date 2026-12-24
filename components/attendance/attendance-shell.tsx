@@ -220,7 +220,7 @@ export default function AttendanceShell({ user, branding }: { user?: Account; br
 
         <div className="page-content">
           {renderSection()}
-          <footer className="page-footer"><span>DAYMARK ATTENDANCE</span><span>Secure by design <ShieldCheck aria-hidden="true" /></span></footer>
+          <footer className="page-footer"><span>IBSTEC ATTENDANCE</span><span>Secure by design <ShieldCheck aria-hidden="true" /></span></footer>
         </div>
       </section>
     </main>

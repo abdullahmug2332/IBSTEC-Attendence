@@ -1,4 +1,4 @@
-# Daymark Attendance
+# IBSTEC Attendance
 
 A production-ready Attendance Management PWA for small organizations, built with Next.js App Router, TypeScript, Tailwind CSS, and Google Sheets as the primary live database.
 

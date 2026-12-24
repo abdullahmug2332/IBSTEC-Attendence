@@ -13,14 +13,14 @@ type TableSpec = {
 }
 
 const TABLE_NAMES: Record<OperationalTableName, string> = {
-  Employees: 'daymark_employees',
-  Departments: 'daymark_departments',
-  Shifts: 'daymark_shifts',
-  Attendance: 'daymark_attendance',
-  Leaves: 'daymark_leaves',
-  Holidays: 'daymark_holidays',
-  Settings: 'daymark_settings',
-  AuditLogs: 'daymark_audit_logs',
+  Employees: 'ibstec_employees',
+  Departments: 'ibstec_departments',
+  Shifts: 'ibstec_shifts',
+  Attendance: 'ibstec_attendance',
+  Leaves: 'ibstec_leaves',
+  Holidays: 'ibstec_holidays',
+  Settings: 'ibstec_settings',
+  AuditLogs: 'ibstec_audit_logs',
 }
 
 const TABLE_INDEXES: Record<OperationalTableName, readonly (readonly string[])[]> = {

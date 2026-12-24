@@ -93,7 +93,7 @@ export default function DepartmentManager() {
   return (
     <section className="employee-manager" aria-labelledby="departments-title">
       <div className="page-heading section-view">
-        <div><p className="eyebrow">DAYMARK / WORKSPACE</p><h1 id="departments-title">Departments<span className="heading-period">.</span></h1><p className="page-subtitle">Group employees into departments for attendance reporting.</p></div>
+        <div><p className="eyebrow">IBSTEC / WORKSPACE</p><h1 id="departments-title">Departments<span className="heading-period">.</span></h1><p className="page-subtitle">Group employees into departments for attendance reporting.</p></div>
         <div className="employee-count"><Building2 aria-hidden="true" /><span>{departments.length} {departments.length === 1 ? 'department' : 'departments'}</span></div>
       </div>
 

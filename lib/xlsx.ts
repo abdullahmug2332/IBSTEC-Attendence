@@ -10,7 +10,7 @@ export type WorkbookSheet = {
 
 export async function buildWorkbook(sheets: WorkbookSheet[]): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
-  workbook.creator = 'Daymark Attendance'
+  workbook.creator = 'IBSTEC Attendance'
   workbook.created = new Date()
   for (const sheetSpec of sheets) {
     const sheet = workbook.addWorksheet(sheetSpec.name.slice(0, 31))

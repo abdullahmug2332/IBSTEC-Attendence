@@ -137,7 +137,7 @@ export default function AdminAttendance() {
   return (
     <section className="admin-attendance" aria-labelledby="attendance-admin-title">
       <div className="page-heading section-view">
-        <div><p className="eyebrow">DAYMARK / ATTENDANCE</p><h1 id="attendance-admin-title">Attendance records<span className="heading-period">.</span></h1><p className="page-subtitle">Review daily attendance, add missing records, and correct mistakes with a full audit trail.</p></div>
+        <div><p className="eyebrow">IBSTEC / ATTENDANCE</p><h1 id="attendance-admin-title">Attendance records<span className="heading-period">.</span></h1><p className="page-subtitle">Review daily attendance, add missing records, and correct mistakes with a full audit trail.</p></div>
         <div className="heading-actions">
           <Button variant="outline" onClick={() => openAddRow()}><Plus data-icon="inline-start" /> Add record</Button>
         </div>

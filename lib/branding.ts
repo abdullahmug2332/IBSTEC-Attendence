@@ -16,7 +16,7 @@ export type PublicBranding = {
 export const DEFAULT_BRAND_COLOR = '#276b72'
 
 export const BRAND_COLOR_PRESETS: ReadonlyArray<{ name: string; value: string }> = [
-  { name: 'Daymark teal', value: '#276b72' },
+  { name: 'IBSTEC teal', value: '#276b72' },
   { name: 'Harbor blue', value: '#25549c' },
   { name: 'Pine green', value: '#2c6b47' },
   { name: 'Ember', value: '#a64b2a' },

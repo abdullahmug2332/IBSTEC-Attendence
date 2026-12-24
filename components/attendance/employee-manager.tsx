@@ -148,7 +148,7 @@ export default function EmployeeManager() {
   return (
     <section className="employee-manager" aria-labelledby="employees-title">
       <div className="page-heading section-view">
-        <div><p className="eyebrow">DAYMARK / WORKSPACE</p><h1 id="employees-title">Employees<span className="heading-period">.</span></h1><p className="page-subtitle">Manage employee access, departments, and profile details.</p></div>
+        <div><p className="eyebrow">IBSTEC / WORKSPACE</p><h1 id="employees-title">Employees<span className="heading-period">.</span></h1><p className="page-subtitle">Manage employee access, departments, and profile details.</p></div>
         <div className="employee-count"><Users aria-hidden="true" /><span>{employees.length} {employees.length === 1 ? 'employee' : 'employees'}</span></div>
       </div>
 

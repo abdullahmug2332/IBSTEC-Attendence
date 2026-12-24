@@ -5,8 +5,8 @@ export const dynamic = 'force-dynamic'
 
 export default async function manifest(): Promise<MetadataRoute.Manifest> {
   const branding = await readPublicBranding()
-  const company = branding.organizationName && branding.organizationName !== 'My Organization' ? branding.organizationName : 'Daymark'
-  const name = company.toLowerCase() === 'daymark' ? 'Daymark Attendance' : `${company} Attendance`
+  const company = branding.organizationName && branding.organizationName !== 'My Organization' ? branding.organizationName : 'IBSTEC'
+  const name = company.toLowerCase() === 'ibstec' ? 'IBSTEC Attendance' : `${company} Attendance`
   const shortName = company.length > 14 ? `${company.slice(0, 13).trim()}…` : company
   return {
     id: '/',

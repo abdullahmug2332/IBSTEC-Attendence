@@ -17,7 +17,7 @@ Added after the initial workspace:
 ## Completed stages
 
 1. **Project initialization** — Next.js 16 App Router, TypeScript, Tailwind v4, shadcn-style button, Lucide icons, PWA manifest/service worker.
-2. **Architecture & design system** — Daymark palette (background `#f4f6f8`, brand teal `#276b72`, neutrals, semantic status colors), Geist typography, shared CSS components, responsive layouts.
+2. **Architecture & design system** — IBSTEC palette (background `#f4f6f8`, brand teal `#276b72`, neutrals, semantic status colors), Geist typography, shared CSS components, responsive layouts.
 3. **Authentication** — scrypt password hashing, control-spreadsheet sessions, login rate limiting, setup token bootstrap, role-based route/API guards.
 4. **Google Sheets integration** — control + operational spreadsheet architecture, centralized repositories, tab/column validation, active spreadsheet switching.
 5. **Employee management** — add, edit, reset password, activate/deactivate, search/filter, profile + attendance history view.

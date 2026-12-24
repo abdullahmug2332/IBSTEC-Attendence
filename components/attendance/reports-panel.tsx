@@ -75,7 +75,7 @@ export default function ReportsPanel() {
   return (
     <section className="reports-panel" aria-labelledby="reports-title">
       <div className="page-heading section-view">
-        <div><p className="eyebrow">DAYMARK / REPORTS</p><h1 id="reports-title">Reports & analytics<span className="heading-period">.</span></h1><p className="page-subtitle">Every report is calculated from stored attendance records and approved leaves.</p></div>
+        <div><p className="eyebrow">IBSTEC / REPORTS</p><h1 id="reports-title">Reports & analytics<span className="heading-period">.</span></h1><p className="page-subtitle">Every report is calculated from stored attendance records and approved leaves.</p></div>
         <div className="button-row">
           <a className="button-link is-secondary" href={exportUrl('csv')}><FileJson aria-hidden="true" /> CSV</a>
           <a className="button-link is-secondary" href={exportUrl('xlsx')}><FileSpreadsheet aria-hidden="true" /> Excel</a>

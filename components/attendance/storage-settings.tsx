@@ -131,7 +131,7 @@ export default function StorageSettings() {
               <div className="storage-field-grid">
                 <div className="storage-field"><label htmlFor="mysql-host">Host</label><input id="mysql-host" value={host} onChange={(event) => setHost(event.target.value)} placeholder="db.example.com" autoComplete="off" spellCheck={false} required disabled={busy} /></div>
                 <div className="storage-field"><label htmlFor="mysql-port">Port</label><input id="mysql-port" value={port} onChange={(event) => setPort(event.target.value)} type="number" inputMode="numeric" min={1} max={65535} autoComplete="off" required disabled={busy} /></div>
-                <div className="storage-field"><label htmlFor="mysql-database">Database name</label><input id="mysql-database" value={database} onChange={(event) => setDatabase(event.target.value)} placeholder="daymark_attendance" autoComplete="off" spellCheck={false} required disabled={busy} /></div>
+                <div className="storage-field"><label htmlFor="mysql-database">Database name</label><input id="mysql-database" value={database} onChange={(event) => setDatabase(event.target.value)} placeholder="ibstec_attendance" autoComplete="off" spellCheck={false} required disabled={busy} /></div>
                 <div className="storage-field"><label htmlFor="mysql-user">Username</label><input id="mysql-user" value={user} onChange={(event) => setUser(event.target.value)} autoComplete="off" spellCheck={false} required disabled={busy} /></div>
                 <div className="storage-field is-wide">
                   <label htmlFor="mysql-password">Password</label>
@@ -145,7 +145,7 @@ export default function StorageSettings() {
               {failure && <p className="storage-message is-error" role="alert"><CircleAlert aria-hidden="true" />{failure}</p>}
               {message && <p className="storage-message is-success" role="status"><ShieldCheck aria-hidden="true" />{message}</p>}
               <div className="storage-actions">
-                <p className="storage-actions-copy">Tables are created automatically with a <code>daymark_</code> prefix. Existing records are copied before MySQL becomes active.</p>
+                <p className="storage-actions-copy">Tables are created automatically with a <code>ibstec_</code> prefix. Existing records are copied before MySQL becomes active.</p>
                 <div className="storage-action-buttons">
                   <Button type="submit" variant="outline" size="sm" disabled={busy || !data}>{pending === 'test' ? 'Testing…' : 'Test connection'}</Button>
                   <Button type="button" size="sm" disabled={busy || !data} onClick={() => void run('switch-mysql')}>{pending === 'switch-mysql' ? 'Switching…' : data?.backend === 'mysql' ? 'Update MySQL' : 'Switch to MySQL'}</Button>
