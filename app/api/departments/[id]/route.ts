@@ -3,6 +3,7 @@ import { requireRole } from '@/lib/auth/authorization'
 import { errorResponse, hasUnsupportedKeys, json, readJsonBody, sameOrigin, stringField } from '@/lib/api'
 import { recordAudit } from '@/lib/audit'
 import { getOperationalStore } from '@/lib/storage/repositories'
+import type { ShiftRow } from '@/lib/shifts'
 import type { DepartmentRow, EmployeeRow } from '@/lib/workforce'
 
 export const runtime = 'nodejs'
@@ -17,7 +18,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const { body, response } = await readJsonBody(request, 'Request is too large.', 'Enter valid department details.')
     if (response) return response
     const input = body!
-    if (hasUnsupportedKeys(input, ['name', 'description', 'status']) || Object.keys(input).length === 0) return json({ error: 'The update includes unsupported fields.' }, 400)
+    if (hasUnsupportedKeys(input, ['name', 'description', 'status', 'shiftId']) || Object.keys(input).length === 0) return json({ error: 'The update includes unsupported fields.' }, 400)
     const store = await getOperationalStore()
     const [departments, employees] = await Promise.all([store.list<DepartmentRow>('Departments'), store.list<EmployeeRow>('Employees')])
     const current = departments.find((department) => department.id === id)
@@ -35,6 +36,16 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       const description = stringField(input, 'description', 300)
       patch.description = description
       changed.push('description')
+    }
+    if ('shiftId' in input) {
+      if (typeof input.shiftId !== 'string' || input.shiftId.length > 64) return json({ error: 'Select a valid shift.' }, 400)
+      const shiftId = input.shiftId.trim()
+      if (shiftId) {
+        const shifts = await store.list<ShiftRow>('Shifts')
+        if (!shifts.some((shift) => shift.id === shiftId && shift.status.toLowerCase() === 'active')) return json({ error: 'Select an active shift.' }, 400)
+      }
+      patch.shiftId = shiftId
+      changed.push('shift')
     }
     if ('status' in input) {
       const status = String(input.status)

@@ -3,11 +3,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import useSWR from 'swr'
 import {
-  ArrowRight, Bell, Building2, CalendarDays, CalendarRange, ChevronDown, CircleHelp, CloudOff, Database, FileBarChart2, Fingerprint,
+  ArrowRight, Bell, Building2, CalendarDays, CalendarRange, ChevronDown, CircleHelp, Clock3, CloudOff, Database, FileBarChart2, Fingerprint,
   LayoutDashboard, LogOut, Menu, ScrollText, Search, Settings2, ShieldCheck, Users, X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { apiFetch } from '@/lib/client'
+import type { PublicBranding } from '@/lib/branding'
+import InstallApp from '@/components/pwa/install-app'
+import ThemeToggle from '@/components/theme/theme-toggle'
 import AdminOverview, { type AdminSection } from './admin-overview'
 import AdminAttendance from './admin-attendance'
 import AuditLogsPanel from './audit-logs-panel'
@@ -18,6 +21,7 @@ import EmployeeManager from './employee-manager'
 import LeavePanel from './leave-panel'
 import ReportsPanel from './reports-panel'
 import SettingsPanel from './settings-panel'
+import ShiftManager from './shift-manager'
 
 type Account = { fullName: string; role: 'admin' | 'employee' }
 type Section = AdminSection
@@ -26,6 +30,7 @@ const navigation: { label: Section; icon: typeof LayoutDashboard; group: string 
   { label: 'Overview', icon: LayoutDashboard, group: 'WORKSPACE' },
   { label: 'Employees', icon: Users, group: 'WORKSPACE' },
   { label: 'Departments', icon: Building2, group: 'WORKSPACE' },
+  { label: 'Teams & shifts', icon: Clock3, group: 'WORKSPACE' },
   { label: 'Attendance', icon: Fingerprint, group: 'WORKSPACE' },
   { label: 'Leave requests', icon: CalendarDays, group: 'WORKSPACE' },
   { label: 'Calendar', icon: CalendarRange, group: 'MANAGE' },
@@ -63,21 +68,21 @@ function BrandMark() {
   return <div className="brand-mark" aria-hidden="true"><span /><span /><span /><span /></div>
 }
 
-function Sidebar({ active, onSelect, open, onClose, user, onLogout, organizationName, pendingLeaves }: {
+function Sidebar({ active, onSelect, open, onClose, user, onLogout, organizationName, pendingLeaves, branding }: {
   active: Section; onSelect: (section: Section) => void; open: boolean; onClose: () => void
-  user?: Account; onLogout: () => void; organizationName: string; pendingLeaves: number
+  user?: Account; onLogout: () => void; organizationName: string; pendingLeaves: number; branding: PublicBranding
 }) {
   return (
     <>
       {open && <button className="mobile-scrim" aria-label="Close navigation" onClick={onClose} />}
       <aside className={`sidebar ${open ? 'sidebar-open' : ''}`}>
         <a className="brand" href="#overview" onClick={(event) => { event.preventDefault(); onSelect('Overview') }}>
-          <BrandMark />
-          <span className="brand-name">daymark<span>.</span></span>
+          {branding.organizationLogo ? <img className="brand-logo" src={branding.organizationLogo} alt={`${organizationName} logo`} /> : <BrandMark />}
+          <span className="brand-name brand-name-org">{organizationName}<span>.</span></span>
         </a>
         <div className="workspace-switcher">
           <div className="workspace-avatar">{organizationName.slice(0, 1).toUpperCase() || 'W'}</div>
-          <div className="workspace-copy"><strong>{organizationName}</strong><span>Attendance workspace</span></div>
+          <div className="workspace-copy"><strong>{organizationName}</strong><span>{branding.organizationTagline || 'Attendance workspace'}</span></div>
           <ChevronDown aria-hidden="true" />
         </div>
         <nav className="side-nav" aria-label="Main navigation">
@@ -112,7 +117,7 @@ function Sidebar({ active, onSelect, open, onClose, user, onLogout, organization
   )
 }
 
-export default function AttendanceShell({ user }: { user?: Account }) {
+export default function AttendanceShell({ user, branding }: { user?: Account; branding: PublicBranding }) {
   const [active, setActive] = useState<Section>('Overview')
   const [mobileOpen, setMobileOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -154,6 +159,7 @@ export default function AttendanceShell({ user }: { user?: Account }) {
       case 'Overview': return <AdminOverview onNavigate={(section) => { select(section); void refreshGlance() }} />
       case 'Employees': return <EmployeeManager />
       case 'Departments': return <DepartmentManager />
+      case 'Teams & shifts': return <ShiftManager />
       case 'Attendance': return <AdminAttendance />
       case 'Leave requests': return <LeavePanel role="admin" />
       case 'Calendar': return <CalendarManager />
@@ -167,7 +173,7 @@ export default function AttendanceShell({ user }: { user?: Account }) {
 
   return (
     <main className="app-frame">
-      <Sidebar active={active} onSelect={select} open={mobileOpen} onClose={() => setMobileOpen(false)} user={user} onLogout={() => void logout()} organizationName={organizationName} pendingLeaves={pendingLeaves} />
+      <Sidebar active={active} onSelect={select} open={mobileOpen} onClose={() => setMobileOpen(false)} user={user} onLogout={() => void logout()} organizationName={organizationName} pendingLeaves={pendingLeaves} branding={branding} />
       <section className="main-column">
         <header className="topbar">
           <div className="topbar-left">
@@ -175,6 +181,8 @@ export default function AttendanceShell({ user }: { user?: Account }) {
             <div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>{active}</strong></div>
           </div>
           <div className="topbar-actions">
+            <InstallApp />
+            <ThemeToggle />
             <OfflineStatus />
             <span className="topbar-divider" />
             <Button variant="ghost" size="icon" aria-label="Search sections" aria-expanded={searchOpen} onClick={() => { setSearchOpen(!searchOpen); setNotificationsOpen(false) }}><Search /></Button>

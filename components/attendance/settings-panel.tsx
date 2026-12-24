@@ -1,11 +1,13 @@
 'use client'
 
-import { FormEvent, useEffect, useState } from 'react'
+import { ChangeEvent, FormEvent, useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import useSWR from 'swr'
-import { Bell, Building2, CalendarClock, CircleAlert, Clock3, Globe2, Network, Plus, Save, Server, ShieldCheck, Trash2, UserRound } from 'lucide-react'
+import { Bell, Building2, CalendarClock, CircleAlert, Clock3, Globe2, Network, Palette, Plus, Save, Server, ShieldCheck, Trash2, UserRound } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { apiFetch, errorMessage } from '@/lib/client'
 import { WEEKDAY_LABELS } from '@/lib/attendance'
+import { BRAND_COLOR_PRESETS, MAX_LOGO_DATA_LENGTH, normalizeHexColor, type ThemePreference } from '@/lib/branding'
 import StorageSettings from './storage-settings'
 
 type OperationalSettings = {
@@ -13,6 +15,11 @@ type OperationalSettings = {
   organizationEmail: string
   organizationPhone: string
   organizationAddress: string
+  organizationLogo: string
+  organizationWebsite: string
+  organizationTagline: string
+  brandColor: string
+  defaultTheme: ThemePreference
   timezone: string
   officeStart: string
   officeEnd: string
@@ -31,9 +38,10 @@ type OperationalSettings = {
 type SecuritySettings = { sessionHours: number; loginMaxAttempts: number; loginWindowMinutes: number }
 type SettingsResponse = { settings: OperationalSettings; security: SecuritySettings; timeZoneOptions: string[]; changed?: string[]; auditRecorded?: boolean; error?: string }
 
-type SectionKey = 'organization' | 'timing' | 'attendance' | 'notifications' | 'network' | 'security' | 'storage'
+type SectionKey = 'organization' | 'appearance' | 'timing' | 'attendance' | 'notifications' | 'network' | 'security' | 'storage'
 const SECTIONS: { key: SectionKey; label: string; icon: typeof Building2 }[] = [
   { key: 'organization', label: 'Organization', icon: Building2 },
+  { key: 'appearance', label: 'Appearance', icon: Palette },
   { key: 'timing', label: 'Office timing', icon: Clock3 },
   { key: 'attendance', label: 'Attendance rules', icon: CalendarClock },
   { key: 'notifications', label: 'Notifications', icon: Bell },
@@ -44,14 +52,61 @@ const SECTIONS: { key: SectionKey; label: string; icon: typeof Building2 }[] = [
 
 function settingsFetcher(url: string) { return apiFetch<SettingsResponse>(url) }
 
+function loadImageFromFile(file: File): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(new Error('The logo file could not be read.'))
+    reader.onload = () => {
+      const image = new Image()
+      image.onload = () => resolve(image)
+      image.onerror = () => reject(new Error('The logo image could not be opened.'))
+      image.src = String(reader.result)
+    }
+    reader.readAsDataURL(file)
+  })
+}
+
+async function prepareLogo(file: File): Promise<string> {
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) throw new Error('Choose a PNG, JPEG, or WebP image.')
+  if (file.size > 5 * 1024 * 1024) throw new Error('Choose a logo image smaller than 5 MB.')
+  const image = await loadImageFromFile(file)
+  let maxSize = 256
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const scale = Math.min(1, maxSize / Math.max(image.naturalWidth, image.naturalHeight))
+    const width = Math.max(1, Math.round(image.naturalWidth * scale))
+    const height = Math.max(1, Math.round(image.naturalHeight * scale))
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('The logo could not be processed in this browser.')
+    context.clearRect(0, 0, width, height)
+    context.drawImage(image, 0, 0, width, height)
+    const png = canvas.toDataURL('image/png')
+    if (png.length <= MAX_LOGO_DATA_LENGTH) return png
+    context.globalCompositeOperation = 'destination-over'
+    context.fillStyle = '#ffffff'
+    context.fillRect(0, 0, width, height)
+    for (const quality of [0.9, 0.75, 0.6, 0.45]) {
+      const jpeg = canvas.toDataURL('image/jpeg', quality)
+      if (jpeg.length <= MAX_LOGO_DATA_LENGTH) return jpeg
+    }
+    maxSize = Math.round(maxSize * 0.75)
+  }
+  throw new Error('That logo is too detailed to store. Try a simpler or smaller image.')
+}
+
 export default function SettingsPanel() {
   const { data, error, isLoading, mutate } = useSWR<SettingsResponse>('/api/admin/settings', settingsFetcher, { revalidateOnFocus: false })
+  const router = useRouter()
   const [section, setSection] = useState<SectionKey>('organization')
   const [draft, setDraft] = useState<OperationalSettings | null>(null)
   const [security, setSecurity] = useState<SecuritySettings | null>(null)
   const [pending, setPending] = useState(false)
   const [message, setMessage] = useState('')
   const [failure, setFailure] = useState('')
+  const [logoPending, setLogoPending] = useState(false)
+  const [logoError, setLogoError] = useState('')
 
   useEffect(() => {
     if (!data) return
@@ -79,11 +134,29 @@ export default function SettingsPanel() {
     try {
       const result = await apiFetch<SettingsResponse>('/api/admin/settings', { method: 'PUT', body: JSON.stringify({ settings: draft }) })
       await mutate(result, { revalidate: false })
+      const brandingChanged = result.changed?.some((key) => key === 'settings.brandColor' || key === 'settings.defaultTheme' || key === 'settings.organizationLogo' || key === 'settings.organizationName' || key === 'settings.organizationTagline')
+      if (brandingChanged) router.refresh()
       setMessage(result.auditRecorded === false ? 'Settings saved, but the audit log could not be written.' : result.changed?.length ? 'Settings saved.' : 'No changes to save.')
     } catch (cause) {
       setFailure(errorMessage(cause, 'Settings could not be saved.'))
     } finally {
       setPending(false)
+    }
+  }
+
+  async function chooseLogo(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    setLogoError('')
+    setLogoPending(true)
+    try {
+      const dataUrl = await prepareLogo(file)
+      update('organizationLogo', dataUrl)
+    } catch (cause) {
+      setLogoError(cause instanceof Error ? cause.message : 'The logo could not be prepared.')
+    } finally {
+      setLogoPending(false)
     }
   }
 
@@ -136,15 +209,70 @@ export default function SettingsPanel() {
 
       {section === 'organization' && (
         <form className="settings-form surface" onSubmit={saveOperational}>
-          <div className="surface-header"><div><h2>Organization profile</h2><p>Shown in exports, headers, and employee communications.</p></div></div>
+          <div className="surface-header"><div><h2>Organization profile</h2><p>Shown in the app header, exports, sign-in screen, and employee communications.</p></div></div>
           <div className="form-grid">
             <div className="employee-field"><label htmlFor="org-name">Organization name</label><input id="org-name" value={draft.organizationName} onChange={(event) => update('organizationName', event.target.value)} maxLength={100} required disabled={pending} /></div>
+            <div className="employee-field"><label htmlFor="org-tagline">Tagline <span>(optional)</span></label><input id="org-tagline" value={draft.organizationTagline} onChange={(event) => update('organizationTagline', event.target.value)} maxLength={120} placeholder="e.g. People operations, simplified" disabled={pending} /></div>
             <div className="employee-field"><label htmlFor="org-email">Contact email <span>(optional)</span></label><input id="org-email" type="email" value={draft.organizationEmail} onChange={(event) => update('organizationEmail', event.target.value)} maxLength={120} disabled={pending} /></div>
             <div className="employee-field"><label htmlFor="org-phone">Contact phone <span>(optional)</span></label><input id="org-phone" type="tel" value={draft.organizationPhone} onChange={(event) => update('organizationPhone', event.target.value)} maxLength={120} disabled={pending} /></div>
+            <div className="employee-field"><label htmlFor="org-website">Website <span>(optional)</span></label><input id="org-website" type="url" value={draft.organizationWebsite} onChange={(event) => update('organizationWebsite', event.target.value)} maxLength={200} placeholder="https://example.com" disabled={pending} /></div>
             <div className="employee-field"><label htmlFor="org-timezone"><Globe2 aria-hidden="true" /> Timezone</label><select id="org-timezone" value={draft.timezone} onChange={(event) => update('timezone', event.target.value)} disabled={pending}>{zoneOptions.map((zone) => <option key={zone} value={zone}>{zone}</option>)}</select></div>
+            <div className="employee-field employee-field-wide">
+              <label htmlFor="org-logo">Company logo <span>(optional, PNG / JPEG / WebP)</span></label>
+              <div className="logo-upload">
+                <div className="logo-preview">{draft.organizationLogo ? <img src={draft.organizationLogo} alt="Company logo preview" /> : (draft.organizationName.slice(0, 1).toUpperCase() || 'W')}</div>
+                <div className="logo-upload-actions">
+                  <label htmlFor="org-logo">{logoPending ? 'Processing…' : draft.organizationLogo ? 'Replace logo' : 'Upload logo'}<input id="org-logo" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => void chooseLogo(event)} disabled={pending || logoPending} /></label>
+                  {draft.organizationLogo && <Button type="button" size="sm" variant="outline" onClick={() => update('organizationLogo', '')} disabled={pending || logoPending}>Remove logo</Button>}
+                  <small>Shown in the sidebar, sign-in page, employee portal, and reports. Large images are resized automatically.</small>
+                </div>
+              </div>
+              {logoError && <small className="employee-error" role="alert">{logoError}</small>}
+            </div>
             <div className="employee-field employee-field-wide"><label htmlFor="org-address">Address <span>(optional)</span></label><textarea id="org-address" value={draft.organizationAddress} onChange={(event) => update('organizationAddress', event.target.value)} maxLength={300} rows={2} disabled={pending} /></div>
           </div>
           <div className="form-footer"><p>Changing the timezone shifts how attendance timestamps and daily windows are calculated.</p><Button type="submit" disabled={pending}><Save data-icon="inline-start" />{pending ? 'Saving…' : 'Save organization'}</Button></div>
+        </form>
+      )}
+
+      {section === 'appearance' && (
+        <form className="settings-form surface" onSubmit={saveOperational}>
+          <div className="surface-header"><div><h2>Brand & appearance</h2><p>Set the primary color and default theme for everyone. People can still switch light or dark on their own device.</p></div></div>
+          <div className="appearance-preview">
+            <div className="appearance-preview-swatch">{draft.organizationName.slice(0, 1).toUpperCase() || 'W'}</div>
+            <div className="appearance-preview-copy"><strong>{draft.organizationName || 'Your organization'}</strong><small>Preview updates after you save. Current color: {draft.brandColor}</small></div>
+          </div>
+          <div className="form-grid">
+            <div className="employee-field employee-field-wide">
+              <label>Primary brand color</label>
+              <div className="color-picker-row">
+                {BRAND_COLOR_PRESETS.map((preset) => (
+                  <button key={preset.value} type="button" className={`color-preset ${draft.brandColor === preset.value ? 'is-active' : ''}`} onClick={() => update('brandColor', preset.value)} disabled={pending} aria-pressed={draft.brandColor === preset.value}>
+                    <i style={{ background: preset.value }} aria-hidden="true" /> {preset.name}
+                  </button>
+                ))}
+                <label className="color-custom">
+                  <input type="color" value={normalizeHexColor(draft.brandColor) ?? '#276b72'} onChange={(event) => update('brandColor', event.target.value)} disabled={pending} aria-label="Custom brand color" />
+                  <code>{draft.brandColor}</code>
+                </label>
+              </div>
+              <small>Used for buttons, links, highlights, navigation accents, and the browser theme color.</small>
+            </div>
+          </div>
+          <fieldset className="theme-options">
+            <legend>Default theme for new devices</legend>
+            {([
+              { value: 'system' as const, title: 'Follow device', note: 'Matches the phone or computer setting.' },
+              { value: 'light' as const, title: 'Light', note: 'Bright workspace for daylight use.' },
+              { value: 'dark' as const, title: 'Dark', note: 'Low-glare theme for night shifts.' },
+            ]).map((option) => (
+              <label className="theme-option" key={option.value}>
+                <input type="radio" name="defaultTheme" value={option.value} checked={draft.defaultTheme === option.value} onChange={() => update('defaultTheme', option.value)} disabled={pending} />
+                <span><strong>{option.title}</strong><small>{option.note}</small></span>
+              </label>
+            ))}
+          </fieldset>
+          <div className="form-footer"><p>The theme toggle in the header stores each person&apos;s own choice on their device. This default applies when no choice has been saved yet.</p><Button type="submit" disabled={pending}><Save data-icon="inline-start" />{pending ? 'Saving…' : 'Save appearance'}</Button></div>
         </form>
       )}
 
@@ -159,7 +287,7 @@ export default function SettingsPanel() {
             <div className="employee-field"><label htmlFor="checkout-start">Check-out opens</label><input id="checkout-start" type="time" value={draft.checkOutStart} onChange={(event) => update('checkOutStart', event.target.value)} required disabled={pending} /></div>
             <div className="employee-field"><label htmlFor="checkout-end">Check-out deadline</label><input id="checkout-end" type="time" value={draft.checkOutEnd} onChange={(event) => update('checkOutEnd', event.target.value)} required disabled={pending} /></div>
           </div>
-          <div className="form-footer"><p>Availability refreshes automatically each working day from server time. Past records are never reset.</p><Button type="submit" disabled={pending}><Save data-icon="inline-start" />{pending ? 'Saving…' : 'Save timing'}</Button></div>
+          <div className="form-footer"><p>This is the fallback timing for anyone without an assigned shift. Teams and employees with their own shifts use those timings from Teams &amp; shifts. Past records are never reset.</p><Button type="submit" disabled={pending}><Save data-icon="inline-start" />{pending ? 'Saving…' : 'Save timing'}</Button></div>
         </form>
       )}
 

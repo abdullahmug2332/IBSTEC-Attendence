@@ -1,5 +1,18 @@
 # Project Progress
 
+## Extension pass: branding, themes, shifts, and mobile PWA
+
+Added after the initial workspace:
+
+- **Appearance settings** — admin sets the primary brand color (presets or custom hex) and default theme (light / dark / follow device); applied as CSS variables at the root layout so there is no brand flash. Each user gets a light/dark/system toggle in the admin topbar, employee portal, and sign-in page. Full dark palette with contrast-aware text on primary buttons.
+- **Company profile** — name, tagline, contact email/phone, website, address, timezone, and logo upload (resized client-side to PNG/JPEG data URL under the sheet cell limit). Logo and company name appear in the admin sidebar, sign-in screen, employee portal, manifest, page titles, and theme-color.
+- **Teams & shifts** — new `Shifts` table with per-shift working days, start/end, early check-in window, check-in close window, late threshold, grace, check-out cutoff, and half-day threshold. Presets include 09:00–18:00, 00:00–12:00, 12:00–00:00, and 20:00–08:00. Departments have a default team shift; employees have an optional own-shift override (priority: employee → team → office timing).
+- **Shift-aware attendance day** — attendance date is the shift start date. Overnight shifts keep check-out after midnight on the previous attendance date, day reset happens after the check-out window closes (or when an open record is completed), and per-shift working days determine weekends. 24-hour coverage is modelled with two 12-hour shifts per team.
+- **Overtime & reports** — overtime minutes recorded at check-out against the shift end; shown in admin attendance, reports, CSV/XLSX/PDF exports, employee portal, and monthly summaries.
+- **Schema upgrade** — Sheets header migration appends new columns to existing tabs (`shiftId`, `overtimeMinutes`, new `Shifts` tab) automatically on first access; MySQL tables add missing columns; backup/restore includes shifts and branding; database backup UI lists the shifts category.
+- **Mobile PWA** — dynamic manifest, service worker v2 with offline fallback page, and an Install app control on sign-in, admin topbar, and employee portal (native prompt when available; iOS Add to Home Screen instructions).
+- **Tests** — 76 API integration checks against the mock Sheets server (branding validation, shift CRUD, team/employee resolution, closed/off-shift rejection, late/half-day/overtime checkout, overnight day reset, manual overnight add and correction, reports/exports, backup preview, deactivation fallback) plus browser checks for dark/light themes, brand color apply, shift form, and mobile employee portal.
+
 ## Completed stages
 
 1. **Project initialization** — Next.js 16 App Router, TypeScript, Tailwind v4, shadcn-style button, Lucide icons, PWA manifest/service worker.

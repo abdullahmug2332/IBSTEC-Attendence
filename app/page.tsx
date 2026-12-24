@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation'
 import AttendanceShell from '@/components/attendance/attendance-shell'
 import { isBootstrapComplete } from '@/lib/auth/bootstrap'
+import { readPublicBranding } from '@/lib/branding-server'
 import { getServerSession } from '@/lib/auth/session'
 
 export const dynamic = 'force-dynamic'
@@ -20,5 +21,6 @@ export default async function Page() {
   const user = await getServerSession()
   if (!user) redirect(await isBootstrapComplete() ? '/login' : '/setup')
   if (user.role === 'employee') redirect('/employee')
-  return <AttendanceShell user={user} />
+  const branding = await readPublicBranding()
+  return <AttendanceShell user={user} branding={branding} />
 }

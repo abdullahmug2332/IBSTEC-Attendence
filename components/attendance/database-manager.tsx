@@ -23,6 +23,7 @@ type ImportPreview = { canImport: boolean; categories: string[]; counts: Record<
 type ImportResult = { ok: boolean; mode: 'merge' | 'replace'; imported: Record<string, number>; auditRecorded?: boolean; warnings?: string[]; error?: string }
 
 const EXPORT_CATEGORIES = [
+  { key: 'shifts', label: 'Shifts & timings' },
   { key: 'departments', label: 'Departments' },
   { key: 'employees', label: 'Employees' },
   { key: 'attendance', label: 'Attendance' },

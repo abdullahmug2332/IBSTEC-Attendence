@@ -10,6 +10,7 @@ import { formatDateLabel, formatMinutesLabel, localTimeInZone, localTimeMinutesI
 type Row = {
   id: string; date: string; employeeId: string; employeeName: string; departmentId: string; departmentName: string
   checkInAt: string; checkOutAt: string; status: string; totalWorkingMinutes: number; lateMinutes: number
+  overtimeMinutes?: number; shiftName?: string
   recordId: string; source: 'record' | 'derived'; note: string
 }
 type MetaEmployee = { employeeId: string; fullName: string; departmentId: string; designation: string; status: string }
@@ -18,7 +19,7 @@ type AttendanceResponse = {
   totalRows: number
   from: string
   to: string
-  summary: { totalRecords: number; present: number; late: number; halfDay: number; absent: number; onLeave: number; holiday: number; totalWorkingMinutes: number }
+  summary: { totalRecords: number; present: number; late: number; halfDay: number; absent: number; onLeave: number; holiday: number; totalWorkingMinutes: number; totalOvertimeMinutes?: number }
   corrections: Array<{ id: string; action: string; timestamp: string; summary: string; userId: string }>
   meta: { timezone: string; lateAfter: string; graceMinutes: number; halfDayThresholdMinutes: number; employees: MetaEmployee[]; departments: Array<{ id: string; name: string; status: string }>; statuses: string[] }
 }
@@ -160,7 +161,7 @@ export default function AdminAttendance() {
 
       {showAdd && (
         <form className="surface settings-form" onSubmit={submitAdd}>
-          <div className="surface-header"><div><h2>Add a missing attendance record</h2><p>Server timestamps are built from {tz}. A reason is required for the audit log.</p></div><Button type="button" variant="ghost" size="icon" aria-label="Close add record form" onClick={() => setShowAdd(false)}><X /></Button></div>
+          <div className="surface-header"><div><h2>Add a missing attendance record</h2><p>Server timestamps use {tz} and the employee&apos;s assigned shift. Check-out times after midnight are saved on the next day for the same attendance date. A reason is required for the audit log.</p></div><Button type="button" variant="ghost" size="icon" aria-label="Close add record form" onClick={() => setShowAdd(false)}><X /></Button></div>
           <div className="form-grid">
             <div className="employee-field"><label htmlFor="add-employee">Employee</label><select id="add-employee" value={addDraft.employeeId} onChange={(event) => setAddDraft({ ...addDraft, employeeId: event.target.value })} required disabled={pending}><option value="">Choose an employee</option>{(data?.meta.employees ?? []).filter((employee) => employee.status.toLowerCase() === 'active').map((employee) => <option key={employee.employeeId} value={employee.employeeId}>{employee.fullName} ({employee.employeeId})</option>)}</select></div>
             <div className="employee-field"><label htmlFor="add-date">Date</label><input id="add-date" type="date" value={addDraft.date} max={todayInZone(tz)} onChange={(event) => setAddDraft({ ...addDraft, date: event.target.value })} required disabled={pending} /></div>
@@ -195,6 +196,7 @@ export default function AdminAttendance() {
           <span><strong>{data.summary.absent}</strong> absent</span>
           <span><strong>{data.summary.onLeave}</strong> on leave</span>
           <span><strong>{formatMinutesLabel(data.summary.totalWorkingMinutes)}</strong> worked</span>
+          <span><strong>{formatMinutesLabel(data.summary.totalOvertimeMinutes ?? 0)}</strong> overtime</span>
           <span className="summary-range">{formatDateLabel(data.from)} – {formatDateLabel(data.to)}</span>
         </div>
       )}
@@ -205,18 +207,19 @@ export default function AdminAttendance() {
         ) : (
           <table className="employee-table">
             <caption className="sr-only">Attendance records</caption>
-            <thead><tr><th scope="col">Date</th><th scope="col">Employee</th><th scope="col">Department</th><th scope="col">Status</th><th scope="col">Check-in</th><th scope="col">Check-out</th><th scope="col">Hours</th><th scope="col">Late</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+            <thead><tr><th scope="col">Date</th><th scope="col">Employee</th><th scope="col">Department</th><th scope="col">Status</th><th scope="col">Check-in</th><th scope="col">Check-out</th><th scope="col">Hours</th><th scope="col">Late</th><th scope="col">Overtime</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>
               {data.rows.map((row) => (
                 <tr key={`${row.employeeId}-${row.date}`}>
                   <td className="nowrap">{formatDateLabel(row.date, { month: 'short', day: 'numeric', year: 'numeric' })}</td>
-                  <td><span className="employee-name">{row.employeeName}</span><span className="employee-email">{row.employeeId}</span></td>
+                  <td><span className="employee-name">{row.employeeName}</span><span className="employee-email">{row.employeeId}</span>{row.shiftName && row.shiftName !== 'Organization default' ? <span className="row-note">{row.shiftName}</span> : null}</td>
                   <td>{row.departmentName}</td>
                   <td><span className={`status-pill ${statusClass(row.status)}`}>{row.status}</span>{row.note && <span className="row-note">{row.note}</span>}</td>
                   <td>{localTimeInZone(row.checkInAt, tz, '—')}</td>
                   <td>{localTimeInZone(row.checkOutAt, tz, '—')}</td>
                   <td>{row.totalWorkingMinutes ? formatMinutesLabel(row.totalWorkingMinutes) : '—'}</td>
                   <td>{row.lateMinutes ? `${row.lateMinutes} min` : '—'}</td>
+                  <td>{row.overtimeMinutes ? formatMinutesLabel(row.overtimeMinutes) : '—'}</td>
                   <td>
                     {row.recordId ? (
                       <button className="employee-status-action" type="button" onClick={() => startCorrection(row)}>Correct</button>

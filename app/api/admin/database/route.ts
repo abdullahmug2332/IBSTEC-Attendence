@@ -31,7 +31,9 @@ async function inspectSpreadsheet(spreadsheetId: string) {
     }
     const headerRows = await readValues(spreadsheetId, `${table}!A1:Z1`)
     const actual = (headerRows[0] ?? []).map((cell) => String(cell ?? ''))
-    const structureOk = expected.every((name, index) => actual[index] === name)
+    while (actual.length && actual[actual.length - 1] === '') actual.pop()
+    // Older workspaces are valid when their headers are a prefix of the current columns; missing columns are added automatically.
+    const structureOk = actual.length > 0 && actual.length <= expected.length && actual.every((name, index) => name === expected[index])
     tabs.push({ title: table, required: true, present: true, structureOk, expected, actual })
   }
   return { id: spreadsheetId, title: info.properties?.title ?? 'Untitled spreadsheet', tabs }

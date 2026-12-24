@@ -93,7 +93,7 @@ export async function buildReport(user: AuthenticatedUser, searchParams: URLSear
   }
   rows.sort(comparator[type])
 
-  const summary = summarizeRows(rows, settings, from, to, context.holidayDates)
+  const summary = summarizeRows(rows, settings, from, to, context.holidayDates, context)
   return {
     report: {
       type,
@@ -115,7 +115,7 @@ export async function buildReport(user: AuthenticatedUser, searchParams: URLSear
 
 export type ExportFormat = 'csv' | 'xlsx' | 'pdf'
 
-const EXPORT_HEADERS = ['Date', 'Employee ID', 'Employee', 'Department', 'Status', 'Check-in', 'Check-out', 'Working hours', 'Late minutes', 'Note'] as const
+const EXPORT_HEADERS = ['Date', 'Employee ID', 'Employee', 'Department', 'Shift', 'Status', 'Check-in', 'Check-out', 'Working hours', 'Late minutes', 'Overtime minutes', 'Note'] as const
 
 function exportRow(report: ReportData, row: DailyRow): Array<string | number> {
   return [
@@ -123,11 +123,13 @@ function exportRow(report: ReportData, row: DailyRow): Array<string | number> {
     row.employeeId,
     row.employeeName,
     row.departmentName,
+    row.shiftName || '',
     row.status,
     localTimeInZone(row.checkInAt, report.timezone, ''),
     localTimeInZone(row.checkOutAt, report.timezone, ''),
     row.totalWorkingMinutes ? Number((row.totalWorkingMinutes / 60).toFixed(2)) : '',
     row.lateMinutes || '',
+    row.overtimeMinutes || '',
     row.note || '',
   ]
 }
@@ -135,7 +137,7 @@ function exportRow(report: ReportData, row: DailyRow): Array<string | number> {
 function summaryLines(report: ReportData) {
   return [
     `Range: ${report.from} to ${report.to} (${report.timezone})`,
-    `Summary: ${report.summary.totalWorkingDays} working days | ${report.summary.presentDays} present | ${report.summary.absentDays} absent | ${report.summary.lateDays} late | ${report.summary.halfDays} half day | ${report.summary.leaveDays} on leave | ${formatMinutesLabel(report.summary.totalWorkingMinutes)} worked`,
+    `Summary: ${report.summary.totalWorkingDays} working days | ${report.summary.presentDays} present | ${report.summary.absentDays} absent | ${report.summary.lateDays} late | ${report.summary.halfDays} half day | ${report.summary.leaveDays} on leave | ${formatMinutesLabel(report.summary.totalWorkingMinutes)} worked | ${formatMinutesLabel(report.summary.totalOvertimeMinutes)} overtime`,
   ]
 }
 
@@ -187,18 +189,24 @@ async function buildPdf(report: ReportData) {
   const height = 595
   const margin = 36
   const columns = [
-    { label: 'Date', width: 72 },
-    { label: 'Employee ID', width: 78 },
-    { label: 'Employee', width: 132 },
-    { label: 'Department', width: 106 },
-    { label: 'Status', width: 64 },
-    { label: 'In', width: 44 },
-    { label: 'Out', width: 44 },
-    { label: 'Hours', width: 44 },
-    { label: 'Note', width: 90 },
+    { label: 'Date', width: 74 },
+    { label: 'Employee ID', width: 82 },
+    { label: 'Employee', width: 128 },
+    { label: 'Department', width: 100 },
+    { label: 'Shift', width: 84 },
+    { label: 'Status', width: 58 },
+    { label: 'In', width: 40 },
+    { label: 'Out', width: 40 },
+    { label: 'Hours', width: 40 },
+    { label: 'OT', width: 26 },
+    { label: 'Note', width: 78 },
   ]
-  const tableColumns = columns.slice(0, 8)
-  const tableRows = report.rows.map((row) => exportRow(report, row).slice(0, 8).map((value) => pdfSafe(String(value ?? ''))))
+  const tableColumns = columns
+  const pickPdfColumns = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11]
+  const tableRows = report.rows.map((row) => {
+    const values = exportRow(report, row)
+    return pickPdfColumns.map((index) => pdfSafe(String(values[index] ?? '')))
+  })
   const perPage = 34
   const chunks: string[][][] = []
   for (let index = 0; index < tableRows.length; index += perPage) chunks.push(tableRows.slice(index, index + perPage))

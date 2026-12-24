@@ -6,16 +6,20 @@ import { Building2, CircleAlert, Pencil, Plus, Search, ShieldCheck, UserPlus, X 
 import { Button } from '@/components/ui/button'
 import { apiFetch, errorMessage } from '@/lib/client'
 
-type Department = { id: string; name: string; description: string; status: string; createdAt: string; updatedAt: string; employeeCount: number; activeEmployeeCount: number }
+type Department = { id: string; name: string; description: string; status: string; createdAt: string; updatedAt: string; employeeCount: number; activeEmployeeCount: number; shiftId?: string; shiftName?: string }
 type DepartmentsResponse = { departments: Department[]; error?: string }
+type Shift = { id: string; name: string; startTime: string; endTime: string; status: string }
+type ShiftsResponse = { shifts: Shift[] }
 
 export default function DepartmentManager() {
   const { data, error, isLoading, mutate } = useSWR<DepartmentsResponse>('/api/departments', (url: string) => apiFetch<DepartmentsResponse>(url), { revalidateOnFocus: true })
+  const { data: shiftData } = useSWR<ShiftsResponse>('/api/shifts', (url: string) => apiFetch<ShiftsResponse>(url), { revalidateOnFocus: false })
+  const activeShifts = (shiftData?.shifts ?? []).filter((shift) => shift.status.toLowerCase() === 'active')
   const [search, setSearch] = useState('')
   const [pending, setPending] = useState(false)
   const [updatingId, setUpdatingId] = useState('')
   const [editingId, setEditingId] = useState('')
-  const [editDraft, setEditDraft] = useState({ name: '', description: '' })
+  const [editDraft, setEditDraft] = useState({ name: '', description: '', shiftId: '' })
   const [message, setMessage] = useState('')
   const [failure, setFailure] = useState('')
   const departments = data?.departments ?? []
@@ -47,7 +51,7 @@ export default function DepartmentManager() {
 
   function startEdit(department: Department) {
     setEditingId(department.id)
-    setEditDraft({ name: department.name, description: department.description })
+    setEditDraft({ name: department.name, description: department.description, shiftId: department.shiftId ?? '' })
     setMessage('')
     setFailure('')
   }
@@ -99,6 +103,14 @@ export default function DepartmentManager() {
           <div className="employee-form-grid">
             <div className="employee-field"><label htmlFor="dept-name">Department name</label><input id="dept-name" name="name" maxLength={80} minLength={2} required disabled={pending} /></div>
             <div className="employee-field"><label htmlFor="dept-description">Description <span>(optional)</span></label><input id="dept-description" name="description" maxLength={300} disabled={pending} /></div>
+            <div className="employee-field">
+              <label htmlFor="dept-shift">Default team shift <span>(optional)</span></label>
+              <select id="dept-shift" name="shiftId" disabled={pending}>
+                <option value="">Organization office timing</option>
+                {activeShifts.map((shift) => <option key={shift.id} value={shift.id}>{shift.name} ({shift.startTime}–{shift.endTime})</option>)}
+              </select>
+              <small>Applies to everyone in this team unless an employee has their own shift. Manage shifts in Teams &amp; shifts.</small>
+            </div>
           </div>
           {failure && pending === false && editingId === '' && <p className="employee-error" role="alert">{failure}</p>}
           <div className="employee-form-actions"><p>Department names must be unique.</p><Button type="submit" disabled={pending}>{pending ? 'Saving…' : 'Save department'}</Button></div>
@@ -119,15 +131,22 @@ export default function DepartmentManager() {
         ) : (
           <table className="employee-table">
             <caption className="sr-only">Departments</caption>
-            <thead><tr><th scope="col">Department</th><th scope="col">Description</th><th scope="col">Employees</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+            <thead><tr><th scope="col">Department</th><th scope="col">Description</th><th scope="col">Team shift</th><th scope="col">Employees</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>
               {visible.map((department) => (
                 editingId === department.id ? (
                   <tr key={department.id} className="edit-row">
-                    <td colSpan={5}>
+                    <td colSpan={6}>
                       <div className="inline-edit">
                         <div className="employee-field"><label htmlFor={`edit-dept-name-${department.id}`}>Name</label><input id={`edit-dept-name-${department.id}`} value={editDraft.name} onChange={(event) => setEditDraft({ ...editDraft, name: event.target.value })} maxLength={80} disabled={updatingId === department.id} /></div>
                         <div className="employee-field"><label htmlFor={`edit-dept-desc-${department.id}`}>Description</label><input id={`edit-dept-desc-${department.id}`} value={editDraft.description} onChange={(event) => setEditDraft({ ...editDraft, description: event.target.value })} maxLength={300} disabled={updatingId === department.id} /></div>
+                        <div className="employee-field">
+                          <label htmlFor={`edit-dept-shift-${department.id}`}>Default team shift</label>
+                          <select id={`edit-dept-shift-${department.id}`} value={editDraft.shiftId} onChange={(event) => setEditDraft({ ...editDraft, shiftId: event.target.value })} disabled={updatingId === department.id}>
+                            <option value="">Organization office timing</option>
+                            {activeShifts.filter((shift) => shift.status.toLowerCase() === 'active' || shift.id === editDraft.shiftId).map((shift) => <option key={shift.id} value={shift.id}>{shift.name} ({shift.startTime}–{shift.endTime})</option>)}
+                          </select>
+                        </div>
                         <div className="button-row">
                           <Button type="button" size="sm" onClick={() => void saveEdit(department)} disabled={updatingId === department.id}>{updatingId === department.id ? 'Saving…' : 'Save'}</Button>
                           <Button type="button" size="sm" variant="outline" onClick={() => setEditingId('')} disabled={updatingId === department.id}><X data-icon="inline-start" /> Cancel</Button>
@@ -139,6 +158,7 @@ export default function DepartmentManager() {
                   <tr key={department.id}>
                     <td><span className="employee-name">{department.name}</span></td>
                     <td>{department.description || '—'}</td>
+                    <td>{department.shiftName ? <span className="shift-badge">{department.shiftName}</span> : <span className="row-note">Office timing</span>}</td>
                     <td>{department.activeEmployeeCount} active{department.employeeCount !== department.activeEmployeeCount ? ` · ${department.employeeCount - department.activeEmployeeCount} inactive` : ''}</td>
                     <td><span className={`employee-status ${department.status.toLowerCase() === 'active' ? 'active' : ''}`}>{department.status}</span></td>
                     <td>

@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { apiFetch } from '@/lib/client'
 import { formatDateLabel, formatMinutesLabel, localTimeInZone } from '@/lib/attendance'
 
-type TodayRow = { employeeId: string; fullName: string; designation: string; departmentId: string; departmentName: string; status: string; checkInAt: string; checkOutAt: string; totalWorkingMinutes: number; lateMinutes: number }
+type TodayRow = { employeeId: string; fullName: string; designation: string; departmentId: string; departmentName: string; status: string; checkInAt: string; checkOutAt: string; totalWorkingMinutes: number; lateMinutes: number; shiftName?: string }
 type WeeklyStat = { date: string; label: string; present: number; late: number; absent: number; onLeave: number }
 type DepartmentGroup = { departmentId: string; name: string; total: number; present: number; late: number; onLeave: number; absent: number }
 type OverviewData = {
@@ -23,10 +23,10 @@ type OverviewData = {
   recentActivity: Array<{ id: string; employeeId: string; employeeName: string; date: string; action: string; at: string; status: string }>
   recentLeaves: Array<{ id: string; employeeId: string; employeeName: string; type: string; startDate: string; endDate: string; status: string; reason: string; createdAt: string }>
   upcomingHolidays: Array<{ id: string; name: string; date: string }>
-  schedule: { timezone: string; officeStart: string; officeEnd: string; checkInStart: string; checkInEnd: string; checkOutStart: string; checkOutEnd: string; lateAfter: string; graceMinutes: number; halfDayThresholdMinutes: number; workingDays: number[]; isWorkingDay: boolean; isHoliday: boolean; holidayName: string }
+  schedule: { timezone: string; officeStart: string; officeEnd: string; checkInStart: string; checkInEnd: string; checkOutStart: string; checkOutEnd: string; lateAfter: string; graceMinutes: number; halfDayThresholdMinutes: number; workingDays: number[]; isWorkingDay: boolean; isHoliday: boolean; holidayName: string; shiftCount?: number }
 }
 
-export type AdminSection = 'Overview' | 'Employees' | 'Departments' | 'Attendance' | 'Leave requests' | 'Calendar' | 'Reports' | 'Database' | 'Audit logs' | 'Settings'
+export type AdminSection = 'Overview' | 'Employees' | 'Departments' | 'Teams & shifts' | 'Attendance' | 'Leave requests' | 'Calendar' | 'Reports' | 'Database' | 'Audit logs' | 'Settings'
 
 const STATUS_CLASS: Record<string, string> = {
   Present: 'status-present', Late: 'status-late', 'Half Day': 'status-half', Absent: 'status-absent', 'On Leave': 'status-leave', Holiday: 'status-holiday', Weekend: 'status-weekend',
@@ -128,7 +128,7 @@ export default function AdminOverview({ onNavigate }: { onNavigate: (section: Ad
                 <tbody>
                   {data.todayRows.map((row) => (
                     <tr key={row.employeeId}>
-                      <td><span className="employee-name">{row.fullName}</span><span className="employee-email">{row.employeeId}{row.designation ? ` · ${row.designation}` : ''}</span></td>
+                      <td><span className="employee-name">{row.fullName}</span><span className="employee-email">{row.employeeId}{row.designation ? ` · ${row.designation}` : ''}</span>{row.shiftName && row.shiftName !== 'Organization default' ? <span className="row-note">{row.shiftName}</span> : null}</td>
                       <td>{row.departmentName}</td>
                       <td><span className={`status-pill ${statusClass(row.status)}`}>{row.status}</span></td>
                       <td>{localTimeInZone(row.checkInAt, schedule.timezone, '—')}</td>
@@ -152,7 +152,10 @@ export default function AdminOverview({ onNavigate }: { onNavigate: (section: Ad
               <div><dt>Late after</dt><dd>{schedule.lateAfter} + {schedule.graceMinutes}m grace</dd></div>
               <div><dt>Half-day below</dt><dd>{schedule.halfDayThresholdMinutes ? formatMinutesLabel(schedule.halfDayThresholdMinutes) : 'Disabled'}</dd></div>
               <div><dt>Timezone</dt><dd>{schedule.timezone}</dd></div>
+              <div><dt>Team shifts</dt><dd>{schedule.shiftCount ? `${schedule.shiftCount} configured` : 'Office default only'}</dd></div>
+              <div><dt>Attendance day</dt><dd>Shift start date</dd></div>
             </dl>
+            <button className="text-button" onClick={() => onNavigate('Teams & shifts')}>Manage teams &amp; shifts <ArrowRight aria-hidden="true" /></button>
             <div className="upcoming-holidays">
               <span className="eyebrow">UPCOMING HOLIDAYS</span>
               {data.upcomingHolidays.length === 0 ? <p>No upcoming holidays scheduled.</p> : (
@@ -225,6 +228,7 @@ export default function AdminOverview({ onNavigate }: { onNavigate: (section: Ad
           )}
           <div className="quick-actions">
             <button className="quick-action" onClick={() => onNavigate('Leave requests')}><span className="quick-icon"><CalendarDays aria-hidden="true" /></span><span className="quick-copy"><strong>Leave requests</strong><small>{counts.pendingLeaves} pending review</small></span><ArrowRight className="quick-arrow" aria-hidden="true" /></button>
+            <button className="quick-action" onClick={() => onNavigate('Teams & shifts')}><span className="quick-icon"><Clock3 aria-hidden="true" /></span><span className="quick-copy"><strong>Teams &amp; shifts</strong><small>Set team timings, 12-hour and night shifts</small></span><ArrowRight className="quick-arrow" aria-hidden="true" /></button>
             <button className="quick-action" onClick={() => onNavigate('Reports')}><span className="quick-icon"><Activity aria-hidden="true" /></span><span className="quick-copy"><strong>Create a report</strong><small>Attendance insights and exports</small></span><ArrowRight className="quick-arrow" aria-hidden="true" /></button>
           </div>
         </section>

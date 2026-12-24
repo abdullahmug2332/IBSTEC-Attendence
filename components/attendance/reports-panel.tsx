@@ -7,10 +7,11 @@ import { Button } from '@/components/ui/button'
 import { apiFetch } from '@/lib/client'
 import { formatDateLabel, formatMinutesLabel, localTimeInZone } from '@/lib/attendance'
 
-type Summary = { totalWorkingDays: number; presentDays: number; absentDays: number; lateDays: number; halfDays: number; leaveDays: number; holidayDays: number; totalWorkingMinutes: number; totalLateMinutes: number }
+type Summary = { totalWorkingDays: number; presentDays: number; absentDays: number; lateDays: number; halfDays: number; leaveDays: number; holidayDays: number; totalWorkingMinutes: number; totalLateMinutes: number; totalOvertimeMinutes: number }
 type Row = {
   id: string; date: string; employeeId: string; employeeName: string; departmentId: string; departmentName: string
   checkInAt: string; checkOutAt: string; status: string; totalWorkingMinutes: number; lateMinutes: number; note: string
+  overtimeMinutes?: number; shiftName?: string
 }
 type Report = {
   type: string; typeLabel: string; from: string; to: string; timezone: string; organizationName: string; generatedAt: string
@@ -111,6 +112,7 @@ export default function ReportsPanel() {
             <article className="stat-card"><span>Half days</span><strong>{report.summary.halfDays}</strong></article>
             <article className="stat-card"><span>Leave days</span><strong>{report.summary.leaveDays}</strong></article>
             <article className="stat-card"><span>Hours worked</span><strong>{formatMinutesLabel(report.summary.totalWorkingMinutes)}</strong></article>
+            <article className="stat-card"><span>Overtime</span><strong>{formatMinutesLabel(report.summary.totalOvertimeMinutes ?? 0)}</strong></article>
           </div>
 
           <div className="employee-table-wrap" aria-busy={isLoading}>
@@ -119,18 +121,20 @@ export default function ReportsPanel() {
             ) : (
               <table className="employee-table">
                 <caption className="sr-only">{report.typeLabel} report rows</caption>
-                <thead><tr><th scope="col">Date</th><th scope="col">Employee</th><th scope="col">Department</th><th scope="col">Status</th><th scope="col">Check-in</th><th scope="col">Check-out</th><th scope="col">Hours</th><th scope="col">Late</th><th scope="col">Note</th></tr></thead>
+                <thead><tr><th scope="col">Date</th><th scope="col">Employee</th><th scope="col">Department</th><th scope="col">Shift</th><th scope="col">Status</th><th scope="col">Check-in</th><th scope="col">Check-out</th><th scope="col">Hours</th><th scope="col">Late</th><th scope="col">Overtime</th><th scope="col">Note</th></tr></thead>
                 <tbody>
                   {rows.map((row) => (
                     <tr key={`${row.employeeId}-${row.date}-${row.id}`}>
                       <td className="nowrap">{formatDateLabel(row.date, { month: 'short', day: 'numeric', year: 'numeric' })}</td>
                       <td><span className="employee-name">{row.employeeName}</span><span className="employee-email">{row.employeeId}</span></td>
                       <td>{row.departmentName}</td>
+                      <td>{row.shiftName || '—'}</td>
                       <td><span className={`status-pill ${STATUS_CLASS[row.status] ?? 'status-weekend'}`}>{row.status}</span></td>
                       <td>{localTimeInZone(row.checkInAt, report.timezone, '—')}</td>
                       <td>{localTimeInZone(row.checkOutAt, report.timezone, '—')}</td>
                       <td>{row.totalWorkingMinutes ? formatMinutesLabel(row.totalWorkingMinutes) : '—'}</td>
                       <td>{row.lateMinutes ? `${row.lateMinutes} min` : '—'}</td>
+                      <td>{row.overtimeMinutes ? formatMinutesLabel(row.overtimeMinutes) : '—'}</td>
                       <td>{row.note || '—'}</td>
                     </tr>
                   ))}

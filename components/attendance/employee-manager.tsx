@@ -15,6 +15,8 @@ type Employee = {
   phone: string
   departmentId: string
   departmentName?: string
+  shiftId?: string
+  shiftName?: string
   designation: string
   joiningDate: string
   role: string
@@ -22,20 +24,25 @@ type Employee = {
   createdAt: string
 }
 type EmployeeResponse = { employees: Employee[]; error?: string }
-type Department = { id: string; name: string; status: string }
+type Department = { id: string; name: string; status: string; shiftId?: string; shiftName?: string }
 type DepartmentsResponse = { departments: Department[] }
-type AttendanceRecord = { id: string; date: string; checkInAt: string; checkOutAt: string; status: string; totalWorkingMinutes: string; lateMinutes: string }
+type Shift = { id: string; name: string; startTime: string; endTime: string; status: string }
+type ShiftsResponse = { shifts: Shift[] }
+type AttendanceRecord = { id: string; date: string; checkInAt: string; checkOutAt: string; status: string; totalWorkingMinutes: string; lateMinutes: string; overtimeMinutes?: string }
 type LeaveRecord = { id: string; type: string; startDate: string; endDate: string; status: string }
-type EmployeeDetail = { employee: Employee; attendance: AttendanceRecord[]; leaves: LeaveRecord[]; timezone: string }
-type EditDraft = { fullName: string; email: string; phone: string; departmentId: string; designation: string; joiningDate: string; password: string }
+type EmployeeDetail = { employee: Employee; shifts: Shift[]; schedule: { source: string; name: string; startTime: string; endTime: string }; attendance: AttendanceRecord[]; leaves: LeaveRecord[]; timezone: string }
+type EditDraft = { fullName: string; email: string; phone: string; departmentId: string; designation: string; joiningDate: string; password: string; shiftId: string }
 
 function fetcher<T>(url: string) { return apiFetch<T>(url) }
 
 export default function EmployeeManager() {
   const { data, error, isLoading, mutate } = useSWR<EmployeeResponse>('/api/employees', fetcher<EmployeeResponse>, { revalidateOnFocus: true })
   const { data: departmentData } = useSWR<DepartmentsResponse>('/api/departments', fetcher<DepartmentsResponse>, { revalidateOnFocus: false })
+  const { data: shiftData } = useSWR<ShiftsResponse>('/api/shifts', fetcher<ShiftsResponse>, { revalidateOnFocus: false })
   const departments = departmentData?.departments ?? []
   const activeDepartments = departments.filter((department) => department.status.toLowerCase() === 'active')
+  const shifts = shiftData?.shifts ?? []
+  const activeShifts = shifts.filter((shift) => shift.status.toLowerCase() === 'active')
   const employees = data?.employees ?? []
 
   const [search, setSearch] = useState('')
@@ -47,7 +54,7 @@ export default function EmployeeManager() {
   const [formError, setFormError] = useState('')
   const [failure, setFailure] = useState('')
   const [editing, setEditing] = useState<Employee | null>(null)
-  const [editDraft, setEditDraft] = useState<EditDraft>({ fullName: '', email: '', phone: '', departmentId: '', designation: '', joiningDate: '', password: '' })
+  const [editDraft, setEditDraft] = useState<EditDraft>({ fullName: '', email: '', phone: '', departmentId: '', designation: '', joiningDate: '', password: '', shiftId: '' })
   const [viewingId, setViewingId] = useState('')
   const { data: detail, isLoading: detailLoading, error: detailError, mutate: mutateDetail } = useSWR<EmployeeDetail>(viewingId ? `/api/employees/${viewingId}` : null, fetcher<EmployeeDetail>, { revalidateOnFocus: false })
 
@@ -102,7 +109,7 @@ export default function EmployeeManager() {
 
   function startEdit(employee: Employee) {
     setEditing(employee)
-    setEditDraft({ fullName: employee.fullName, email: employee.email, phone: employee.phone, departmentId: employee.departmentId, designation: employee.designation, joiningDate: employee.joiningDate, password: '' })
+    setEditDraft({ fullName: employee.fullName, email: employee.email, phone: employee.phone, departmentId: employee.departmentId, designation: employee.designation, joiningDate: employee.joiningDate, password: '', shiftId: employee.shiftId ?? '' })
     setFormError('')
     setMessage('')
     setFailure('')
@@ -117,7 +124,7 @@ export default function EmployeeManager() {
     setFailure('')
     const payload: Record<string, string> = {
       fullName: editDraft.fullName, email: editDraft.email, phone: editDraft.phone, departmentId: editDraft.departmentId,
-      designation: editDraft.designation, joiningDate: editDraft.joiningDate,
+      designation: editDraft.designation, joiningDate: editDraft.joiningDate, shiftId: editDraft.shiftId,
     }
     if (editDraft.password) payload.password = editDraft.password
     try {
@@ -160,6 +167,13 @@ export default function EmployeeManager() {
                 {activeDepartments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
               </select>
             </div>
+            <div className="employee-field">
+              <label htmlFor="employee-shift">Shift / timing <span>(optional)</span></label>
+              <select id="employee-shift" name="shiftId" disabled={pending}>
+                <option value="">Use team default</option>
+                {activeShifts.map((shift) => <option key={shift.id} value={shift.id}>{shift.name} ({shift.startTime}–{shift.endTime})</option>)}
+              </select>
+            </div>
             <div className="employee-field"><label htmlFor="employee-joining-date">Joining date</label><input id="employee-joining-date" name="joiningDate" type="date" required disabled={pending} /></div>
             <div className="employee-field employee-field-wide"><label htmlFor="employee-password">Initial password <span>(12 characters minimum)</span></label><input id="employee-password" name="password" type="password" autoComplete="new-password" minLength={12} maxLength={1024} required disabled={pending} /></div>
           </div>
@@ -193,6 +207,14 @@ export default function EmployeeManager() {
                 {departments.filter((department) => department.status.toLowerCase() === 'active' || department.id === editDraft.departmentId).map((department) => <option key={department.id} value={department.id}>{department.name}{department.status !== 'active' ? ' (inactive)' : ''}</option>)}
               </select>
             </div>
+            <div className="employee-field">
+              <label htmlFor="edit-shift">Shift / timing</label>
+              <select id="edit-shift" value={editDraft.shiftId} onChange={(event) => setEditDraft({ ...editDraft, shiftId: event.target.value })} disabled={updatingId === editing.id}>
+                <option value="">Use team default</option>
+                {shifts.filter((shift) => shift.status.toLowerCase() === 'active' || shift.id === editDraft.shiftId).map((shift) => <option key={shift.id} value={shift.id}>{shift.name} ({shift.startTime}–{shift.endTime}){shift.status !== 'active' ? ' (inactive)' : ''}</option>)}
+              </select>
+              <small>Overrides the team timing for this employee only.</small>
+            </div>
             <div className="employee-field"><label htmlFor="edit-joining">Joining date</label><input id="edit-joining" type="date" value={editDraft.joiningDate} onChange={(event) => setEditDraft({ ...editDraft, joiningDate: event.target.value })} required disabled={updatingId === editing.id} /></div>
             <div className="employee-field employee-field-wide"><label htmlFor="edit-password">Reset password <span>(optional, 12+ characters)</span></label><input id="edit-password" type="password" autoComplete="new-password" value={editDraft.password} onChange={(event) => setEditDraft({ ...editDraft, password: event.target.value })} minLength={12} maxLength={1024} disabled={updatingId === editing.id} /></div>
           </div>
@@ -207,13 +229,14 @@ export default function EmployeeManager() {
         ) : (
           <table className="employee-table">
             <caption className="sr-only">Employee directory</caption>
-            <thead><tr><th scope="col">Employee</th><th scope="col">Employee ID</th><th scope="col">Department</th><th scope="col">Designation</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+            <thead><tr><th scope="col">Employee</th><th scope="col">Employee ID</th><th scope="col">Department</th><th scope="col">Shift</th><th scope="col">Designation</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>
               {visibleEmployees.map((employee) => (
                 <tr key={employee.id}>
                   <td><span className="employee-name">{employee.fullName}</span><span className="employee-email">{employee.email}</span></td>
                   <td><span className="employee-id">{employee.employeeId}</span></td>
                   <td>{employee.departmentName || '—'}</td>
+                  <td>{employee.shiftName ? <span className="shift-badge">{employee.shiftName}</span> : <span className="row-note">Team default</span>}</td>
                   <td>{employee.designation || '—'}</td>
                   <td><span className={`employee-status ${employee.status.toLowerCase()}`}>{employee.status}</span></td>
                   <td>
@@ -240,6 +263,7 @@ export default function EmployeeManager() {
                 <div><dt>Email</dt><dd>{detail.employee.email}</dd></div>
                 <div><dt>Phone</dt><dd>{detail.employee.phone || '—'}</dd></div>
                 <div><dt>Department</dt><dd>{detail.employee.departmentName || 'Unassigned'}</dd></div>
+                <div><dt>Shift / timing</dt><dd>{detail.schedule.name} ({detail.schedule.startTime}–{detail.schedule.endTime}) · {detail.schedule.source === 'employee' ? 'own shift' : detail.schedule.source === 'team' ? 'team default' : 'office default'}</dd></div>
                 <div><dt>Designation</dt><dd>{detail.employee.designation || '—'}</dd></div>
                 <div><dt>Joined</dt><dd>{detail.employee.joiningDate ? formatDateLabel(detail.employee.joiningDate) : '—'}</dd></div>
                 <div><dt>Status</dt><dd><span className={`employee-status ${detail.employee.status.toLowerCase()}`}>{detail.employee.status}</span></dd></div>
@@ -250,7 +274,7 @@ export default function EmployeeManager() {
                 <div className="employee-table-wrap flat">
                   <table className="employee-table">
                     <caption className="sr-only">Attendance history for {detail.employee.fullName}</caption>
-                    <thead><tr><th scope="col">Date</th><th scope="col">Status</th><th scope="col">Check-in</th><th scope="col">Check-out</th><th scope="col">Hours</th></tr></thead>
+                    <thead><tr><th scope="col">Date</th><th scope="col">Status</th><th scope="col">Check-in</th><th scope="col">Check-out</th><th scope="col">Hours</th><th scope="col">Overtime</th></tr></thead>
                     <tbody>
                       {detail.attendance.slice(0, 20).map((record) => (
                         <tr key={record.id}>
@@ -259,6 +283,7 @@ export default function EmployeeManager() {
                           <td>{localTimeInZone(record.checkInAt, detail.timezone, '—')}</td>
                           <td>{localTimeInZone(record.checkOutAt, detail.timezone, '—')}</td>
                           <td>{record.totalWorkingMinutes ? formatMinutesLabel(Number(record.totalWorkingMinutes)) : '—'}</td>
+                          <td>{Number(record.overtimeMinutes) > 0 ? formatMinutesLabel(Number(record.overtimeMinutes)) : '—'}</td>
                         </tr>
                       ))}
                     </tbody>

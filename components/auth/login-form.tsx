@@ -4,8 +4,11 @@ import { FormEvent, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Eye, EyeOff, Fingerprint, LoaderCircle, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import InstallApp from '@/components/pwa/install-app'
+import ThemeToggle from '@/components/theme/theme-toggle'
+import type { PublicBranding } from '@/lib/branding'
 
-export default function LoginForm({ enabled }: { enabled: boolean }) {
+export default function LoginForm({ enabled, branding }: { enabled: boolean; branding: PublicBranding }) {
   const router = useRouter()
   const [showPassword, setShowPassword] = useState(false)
   const [pending, setPending] = useState(false)
@@ -35,12 +38,16 @@ export default function LoginForm({ enabled }: { enabled: boolean }) {
 
   return (
     <main className="login-page">
-      <div className="login-brand"><span className="login-mark"><i /><i /><i /><i /></span><span>daymark<span>.</span></span></div>
+      <div className="login-tools"><ThemeToggle /><InstallApp label="Install app" /></div>
+      <div className="login-brand">
+        {branding.organizationLogo ? <img className="brand-logo" src={branding.organizationLogo} alt={`${branding.organizationName} logo`} /> : <span className="login-mark"><i /><i /><i /><i /></span>}
+        <span className="brand-name-org">{branding.organizationName}<span>.</span></span>
+      </div>
       <section className="login-card" aria-labelledby="login-title">
         <div className="login-lock"><Fingerprint aria-hidden="true" /></div>
         <p className="login-kicker">ORGANIZATION PORTAL</p>
         <h1 id="login-title">Welcome back</h1>
-        <p className="login-intro">Sign in to your attendance workspace.</p>
+        <p className="login-intro">{branding.organizationTagline || 'Sign in to your attendance workspace.'}</p>
         {!enabled && <div className="login-setup-notice" role="status"><ShieldCheck aria-hidden="true" /><span>Sign-in is unavailable until an administrator completes the server and spreadsheet setup.</span></div>}
         <form onSubmit={submit}>
           <label htmlFor="login-email">Work email</label>
@@ -52,7 +59,7 @@ export default function LoginForm({ enabled }: { enabled: boolean }) {
         </form>
         <div className="login-security"><ShieldCheck aria-hidden="true" /><span>Your session is private and protected.</span></div>
       </section>
-      <p className="login-footer">Attendance, made clear.</p>
+      <p className="login-footer">{branding.organizationWebsite ? <a href={branding.organizationWebsite} target="_blank" rel="noreferrer noopener">{branding.organizationName}</a> : branding.organizationName} · Attendance, made clear.</p>
     </main>
   )
 }

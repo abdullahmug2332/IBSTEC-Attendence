@@ -3,12 +3,21 @@ import 'server-only'
 import type { SheetRecord } from '@/lib/sheets/repositories'
 import { getOperationalStore, type OperationalStore } from '@/lib/storage/repositories'
 import { clockToMinutes, isValidTimeZone, parseWorkingDays } from './attendance'
+import {
+  DEFAULT_BRAND_COLOR, DEFAULT_THEME, isThemePreference, isValidLogoDataUrl, MAX_LOGO_DATA_LENGTH,
+  normalizeHexColor, type ThemePreference,
+} from './branding'
 
 export type OperationalSettings = {
   organizationName: string
   organizationEmail: string
   organizationPhone: string
   organizationAddress: string
+  organizationLogo: string
+  organizationWebsite: string
+  organizationTagline: string
+  brandColor: string
+  defaultTheme: ThemePreference
   timezone: string
   officeStart: string
   officeEnd: string
@@ -30,6 +39,11 @@ export const DEFAULT_SETTINGS: OperationalSettings = {
   organizationEmail: '',
   organizationPhone: '',
   organizationAddress: '',
+  organizationLogo: '',
+  organizationWebsite: '',
+  organizationTagline: '',
+  brandColor: DEFAULT_BRAND_COLOR,
+  defaultTheme: DEFAULT_THEME,
   timezone: 'Asia/Karachi',
   officeStart: '09:00',
   officeEnd: '18:00',
@@ -46,7 +60,7 @@ export const DEFAULT_SETTINGS: OperationalSettings = {
   leaveUpdates: true,
 }
 
-const TEXT_KEYS = ['organizationName', 'organizationEmail', 'organizationPhone', 'organizationAddress'] as const
+const TEXT_KEYS = ['organizationName', 'organizationEmail', 'organizationPhone', 'organizationAddress', 'organizationWebsite', 'organizationTagline'] as const
 const TIME_KEYS = ['officeStart', 'officeEnd', 'checkInStart', 'checkInEnd', 'checkOutStart', 'checkOutEnd', 'lateAfter'] as const
 const BOOLEAN_KEYS = ['notificationsEnabled', 'attendanceReminders', 'leaveUpdates'] as const
 
@@ -85,11 +99,19 @@ export function parseSettings(rows: SettingRow[]): OperationalSettings {
   }
   const timezone = stored.get('timezone')?.trim()
   const workingDays = stored.has('workingDays') ? parseWorkingDays(stored.get('workingDays')) : []
+  const logo = stored.get('organizationLogo') ?? ''
+  const brand = normalizeHexColor(stored.get('brandColor'))
+  const theme = stored.get('defaultTheme')?.trim()
   return {
     organizationName: pickText('organizationName', DEFAULT_SETTINGS.organizationName),
     organizationEmail: pickText('organizationEmail', DEFAULT_SETTINGS.organizationEmail),
     organizationPhone: pickText('organizationPhone', DEFAULT_SETTINGS.organizationPhone),
     organizationAddress: pickText('organizationAddress', DEFAULT_SETTINGS.organizationAddress),
+    organizationLogo: isValidLogoDataUrl(logo) && logo.length <= MAX_LOGO_DATA_LENGTH ? logo : '',
+    organizationWebsite: pickText('organizationWebsite', DEFAULT_SETTINGS.organizationWebsite),
+    organizationTagline: pickText('organizationTagline', DEFAULT_SETTINGS.organizationTagline),
+    brandColor: brand ?? DEFAULT_SETTINGS.brandColor,
+    defaultTheme: isThemePreference(theme) ? theme : DEFAULT_SETTINGS.defaultTheme,
     timezone: timezone && isValidTimeZone(timezone) ? timezone : DEFAULT_SETTINGS.timezone,
     officeStart: pickTime('officeStart', DEFAULT_SETTINGS.officeStart),
     officeEnd: pickTime('officeEnd', DEFAULT_SETTINGS.officeEnd),
@@ -117,7 +139,10 @@ type SettingPatchValue = string | number | boolean | number[]
 
 function normalizePatch(input: Record<string, unknown>): { patch: Partial<Record<keyof OperationalSettings, SettingPatchValue>>; error?: string } {
   const patch: Partial<Record<keyof OperationalSettings, SettingPatchValue>> = {}
-  const allowed = new Set<string>([...TEXT_KEYS, ...TIME_KEYS, ...BOOLEAN_KEYS, 'timezone', 'graceMinutes', 'halfDayThresholdMinutes', 'workingDays'])
+  const allowed = new Set<string>([
+    ...TEXT_KEYS, ...TIME_KEYS, ...BOOLEAN_KEYS, 'timezone', 'graceMinutes', 'halfDayThresholdMinutes', 'workingDays',
+    'organizationLogo', 'brandColor', 'defaultTheme',
+  ])
   for (const key of Object.keys(input)) {
     if (!allowed.has(key)) return { patch, error: `Unsupported setting: ${key}.` }
   }
@@ -125,7 +150,7 @@ function normalizePatch(input: Record<string, unknown>): { patch: Partial<Record
     if (key in input) {
       const value = typeof input[key] === 'string' ? (input[key] as string).trim() : input[key]
       if (typeof value !== 'string') return { patch, error: 'Enter valid organization details.' }
-      const limit = key === 'organizationAddress' ? 300 : key === 'organizationName' ? 100 : 120
+      const limit = key === 'organizationAddress' ? 300 : key === 'organizationName' ? 100 : key === 'organizationWebsite' ? 200 : 120
       if (value.length > limit) return { patch, error: `Keep ${key} under ${limit} characters.` }
       patch[key] = value
     }
@@ -133,6 +158,27 @@ function normalizePatch(input: Record<string, unknown>): { patch: Partial<Record
   if ('organizationEmail' in input) {
     const email = String(patch.organizationEmail ?? '')
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { patch, error: 'Enter a valid organization contact email.' }
+  }
+  if ('organizationWebsite' in input) {
+    const website = String(patch.organizationWebsite ?? '')
+    if (website && !/^https?:\/\/[^\s]+$/i.test(website)) return { patch, error: 'Enter the company website starting with http:// or https://.' }
+  }
+  if ('organizationLogo' in input) {
+    const logo = input.organizationLogo
+    if (typeof logo !== 'string') return { patch, error: 'Upload a PNG, JPEG, or WebP logo image.' }
+    if (logo === '') patch.organizationLogo = ''
+    else if (!isValidLogoDataUrl(logo)) return { patch, error: 'The logo must be a PNG, JPEG, or WebP image.' }
+    else if (logo.length > MAX_LOGO_DATA_LENGTH) return { patch, error: 'The logo image is too large. Use an image under 500 KB.' }
+    else patch.organizationLogo = logo
+  }
+  if ('brandColor' in input) {
+    const color = normalizeHexColor(input.brandColor)
+    if (!color) return { patch, error: 'Choose a valid brand color in hex format, such as #276b72.' }
+    patch.brandColor = color
+  }
+  if ('defaultTheme' in input) {
+    if (!isThemePreference(input.defaultTheme)) return { patch, error: 'Default theme must be light, dark, or system.' }
+    patch.defaultTheme = input.defaultTheme
   }
   if ('organizationName' in input && !String(patch.organizationName ?? '')) return { patch, error: 'Organization name is required.' }
   if ('timezone' in input) {

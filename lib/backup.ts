@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { isValidDateKey } from './attendance'
+import { normalizeShiftInput, type ShiftRow } from './shifts'
 import { DEFAULT_SETTINGS, updateOperationalSettings, validateSettingsObject } from './settings'
 import type { OperationalStore } from './storage/repositories'
 import {
@@ -8,7 +9,7 @@ import {
   type AttendanceRow, type DepartmentRow, type EmployeeRow, type HolidayRow, type LeaveRow,
 } from './workforce'
 
-export const BACKUP_CATEGORIES = ['departments', 'employees', 'attendance', 'leaves', 'holidays', 'settings'] as const
+export const BACKUP_CATEGORIES = ['shifts', 'departments', 'employees', 'attendance', 'leaves', 'holidays', 'settings'] as const
 export type BackupCategory = typeof BACKUP_CATEGORIES[number]
 export const BACKUP_SCHEMA_VERSION = 1
 export const LEAVE_TYPES = ['Casual', 'Sick', 'Annual', 'Unpaid', 'Other'] as const
@@ -34,9 +35,12 @@ export async function buildBackup(store: OperationalStore, categories: BackupCat
       email: workforce.settings.organizationEmail,
       phone: workforce.settings.organizationPhone,
       address: workforce.settings.organizationAddress,
+      website: workforce.settings.organizationWebsite,
+      tagline: workforce.settings.organizationTagline,
       timezone: workforce.settings.timezone,
     },
   }
+  if (include('shifts')) backup.shifts = workforce.shifts
   if (include('departments')) backup.departments = workforce.departments
   if (include('employees')) backup.employees = workforce.employees.map(publicEmployee)
   if (include('attendance')) backup.attendance = workforce.attendance
@@ -50,7 +54,8 @@ export function buildJsonTemplate() {
   return {
     schemaVersion: BACKUP_SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
-    organization: { name: 'My Organization', email: '', phone: '', address: '', timezone: 'Asia/Karachi' },
+    organization: { name: 'My Organization', email: '', phone: '', address: '', website: '', tagline: '', timezone: 'Asia/Karachi' },
+    shifts: [],
     departments: [],
     employees: [],
     attendance: [],
@@ -64,6 +69,7 @@ export type ImportIssue = { category: string; index: number; id: string; reason:
 export type CategoryCount = { total: number; valid: number; invalid: number; duplicates: number }
 
 type NormalizedImport = {
+  shifts: ShiftRow[]
   departments: DepartmentRow[]
   employees: EmployeeRow[]
   attendance: AttendanceRow[]
@@ -123,14 +129,48 @@ async function validateImportInternal(store: OperationalStore, mode: 'merge' | '
   const workforce = await loadWorkforce(store)
   const existingDepartments = workforce.departments
   const existingEmployees = workforce.employees
+  const existingShifts = workforce.shifts
   const now = new Date().toISOString()
   const issues: ImportIssue[] = []
   const warnings: string[] = []
   const counts: Record<string, CategoryCount> = {}
-  const normalized: NormalizedImport = { departments: [], employees: [], attendance: [], leaves: [], holidays: [] }
+  const normalized: NormalizedImport = { shifts: [], departments: [], employees: [], attendance: [], leaves: [], holidays: [] }
   const categorySet = new Set(categories)
   const issue = (category: string, index: number, id: string, reason: string) => issues.push({ category, index, id: id || `#${index + 1}`, reason })
   const initCount = (category: string, total: number) => { counts[category] = { total, valid: 0, invalid: 0, duplicates: 0 } }
+
+  const shiftIds = new Set(existingShifts.map((shift) => shift.id))
+  const shiftNames = new Map(existingShifts.map((shift) => [shift.name.trim().toLowerCase(), shift.id]))
+  if (categorySet.has('shifts')) {
+    if (data.shifts === undefined) {
+      initCount('shifts', 0)
+    } else if (!Array.isArray(data.shifts)) {
+      return { error: 'shifts must be an array.' }
+    } else {
+      initCount('shifts', data.shifts.length)
+      const seenShiftIds = new Set<string>()
+      data.shifts.forEach((raw, index) => {
+        if (!isObject(raw)) { issue('shifts', index, '', 'Record must be an object.'); return }
+        const id = boundedText(raw.id, 1, 64)
+        if (!id) { issue('shifts', index, '', 'Missing or invalid id.'); counts.shifts.invalid += 1; return }
+        if (seenShiftIds.has(id)) { issue('shifts', index, id, 'Duplicate shift id in file.'); counts.shifts.duplicates += 1; return }
+        const shiftFields = ['name', 'startTime', 'endTime', 'workingDays', 'earlyCheckInMinutes', 'lateAfterMinutes', 'graceMinutes', 'checkInWindowMinutes', 'checkOutCutoffMinutes', 'halfDayThresholdMinutes', 'status']
+        const result = normalizeShiftInput(Object.fromEntries(shiftFields.filter((key) => key in raw).map((key) => [key, raw[key]])))
+        if (result.error || !result.value) { issue('shifts', index, id, result.error ?? 'Invalid shift.'); counts.shifts.invalid += 1; return }
+        const nameKey = result.value.name.trim().toLowerCase()
+        const conflicting = shiftNames.get(nameKey)
+        if (mode === 'merge' && conflicting && conflicting !== id) { issue('shifts', index, id, 'Shift name already used by an existing shift.'); counts.shifts.invalid += 1; return }
+        seenShiftIds.add(id)
+        shiftIds.add(id)
+        shiftNames.set(nameKey, id)
+        normalized.shifts.push({
+          id, ...result.value,
+          createdAt: optionalText(raw.createdAt, 64, now) ?? now, updatedAt: optionalText(raw.updatedAt, 64, now) ?? now,
+        })
+        counts.shifts.valid += 1
+      })
+    }
+  }
 
   const departmentsRaw = categorySet.has('departments') || categorySet.has('employees') ? data.departments : undefined
   const departmentsInput = departmentsRaw === undefined ? [] : departmentsRaw
@@ -167,8 +207,10 @@ async function validateImportInternal(store: OperationalStore, mode: 'merge' | '
       }
       if (problems.length) { issue('departments', index, id ?? '', problems.join(' ')); if (categorySet.has('departments')) counts.departments.invalid += 1; return }
       if (id) importedDeptIds.add(id)
+      const departmentShiftId = raw.shiftId === undefined || raw.shiftId === null ? '' : String(raw.shiftId)
       const record: DepartmentRow = {
         id: id!, name: name!, description: description ?? '', status, createdAt: optionalText(raw.createdAt, 64, now) ?? now, updatedAt: optionalText(raw.updatedAt, 64, now) ?? now,
+        shiftId: shiftIds.has(departmentShiftId) ? departmentShiftId : '',
       }
       if (categorySet.has('departments')) { normalizedDepts.push(record); counts.departments.valid += 1 }
     })
@@ -226,10 +268,12 @@ async function validateImportInternal(store: OperationalStore, mode: 'merge' | '
       importedEmpEmails.set(email!, id!)
       importedEmpNumbers.set(employeeId!, id!)
       const existing = existingEmployees.find((employee) => employee.id === id)
+      const employeeShiftId = raw.shiftId === undefined || raw.shiftId === null ? '' : String(raw.shiftId)
       const record: EmployeeRow = {
         id: id!, employeeId: employeeId!, fullName: fullName!, email: email!, passwordHash: existing?.passwordHash ?? '',
         phone: phone ?? '', departmentId, designation: designation ?? '', joiningDate: joiningRaw, role, status,
         createdAt: optionalText(raw.createdAt, 64, now) ?? now, updatedAt: optionalText(raw.updatedAt, 64, now) ?? now,
+        shiftId: shiftIds.has(employeeShiftId) ? employeeShiftId : '',
       }
       if (categorySet.has('employees')) {
         normalizedEmployees.push(record)
@@ -280,10 +324,13 @@ async function validateImportInternal(store: OperationalStore, mode: 'merge' | '
       if (problems.length) { issue('attendance', index, id ?? '', problems.join(' ')); counts.attendance.invalid += 1; return }
       seenIds.add(id!)
       if (checkInAt) seenDays.add(`${employeeId}|${date}`)
+      const overtimeMinutes = minuteText(raw.overtimeMinutes, 1440, '0')
+      const attendanceShiftId = raw.shiftId === undefined || raw.shiftId === null ? '' : String(raw.shiftId)
       normalized.attendance.push({
         id: id!, employeeId: employeeId!, date: date!, checkInAt: checkInAt ?? '', checkOutAt: checkOutAt ?? '', status,
         totalWorkingMinutes: totalWorkingMinutes ?? '', lateMinutes: lateMinutes ?? '0',
         createdAt: optionalText(raw.createdAt, 64, now) ?? now, updatedAt: optionalText(raw.updatedAt, 64, now) ?? now,
+        shiftId: shiftIds.has(attendanceShiftId) ? attendanceShiftId : '', overtimeMinutes: overtimeMinutes ?? '0',
       })
       counts.attendance.valid += 1
     })
@@ -384,6 +431,11 @@ async function validateImportInternal(store: OperationalStore, mode: 'merge' | '
 export async function applyImport(store: OperationalStore, mode: 'merge' | 'replace', categories: BackupCategory[], normalized: NormalizedImport) {
   const imported: Record<string, number> = {}
   const now = new Date().toISOString()
+  if (categories.includes('shifts')) {
+    imported.shifts = mode === 'replace'
+      ? await store.replaceAll('Shifts', normalized.shifts)
+      : await store.upsert('Shifts', normalized.shifts)
+  }
   if (categories.includes('departments')) {
     imported.departments = mode === 'replace'
       ? await store.replaceAll('Departments', normalized.departments)

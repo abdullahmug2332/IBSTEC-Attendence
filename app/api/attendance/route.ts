@@ -3,17 +3,15 @@ import { NextRequest, NextResponse } from 'next/server'
 import { AuthorizationError, requireRole } from '@/lib/auth/authorization'
 import { checkEmployeeNetwork } from '@/lib/ip'
 import { readOperationalSettings } from '@/lib/settings'
-import { clockToMinutes, dateTimeInZone, dayOfWeek } from '@/lib/attendance'
-import type { SheetRecord } from '@/lib/sheets/repositories'
+import { dayOfWeek, localTimeInZone } from '@/lib/attendance'
+import {
+  checkInTargetOccurrence, effectiveTemplate, occurrenceFor, templateFromShift, type ShiftRow, type ShiftTemplate,
+} from '@/lib/shifts'
 import { getOperationalStore } from '@/lib/storage/repositories'
+import type { AttendanceRow, DepartmentRow, EmployeeRow, HolidayRow, LeaveRow } from '@/lib/workforce'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
-
-type Attendance = SheetRecord & { id: string; employeeId: string; date: string; checkInAt: string; checkOutAt: string; status: string; totalWorkingMinutes: string; lateMinutes: string }
-type Employee = SheetRecord & { employeeId: string; status: string }
-type Leave = SheetRecord & { employeeId: string; status: string; startDate: string; endDate: string }
-type Holiday = SheetRecord & { date: string }
 
 const employeeQueues = new Map<string, Promise<void>>()
 
@@ -56,59 +54,76 @@ export async function POST(request: NextRequest) {
     const store = await getOperationalStore()
 
     const result = await withEmployeeLock(`${store.sourceKey}:${user.employeeId}`, async () => {
-      const [employees, attendance, leaves] = await Promise.all([
-        store.list<Employee>('Employees'),
-        store.list<Attendance>('Attendance'),
-        store.list<Leave>('Leaves'),
+      const [employees, attendance, leaves, holidays, shifts, departments] = await Promise.all([
+        store.list<EmployeeRow>('Employees'),
+        store.list<AttendanceRow>('Attendance'),
+        store.list<LeaveRow>('Leaves'),
+        store.list<HolidayRow>('Holidays'),
+        store.list<ShiftRow>('Shifts'),
+        store.list<DepartmentRow>('Departments'),
       ])
       const employee = employees.find((record) => record.employeeId === user.employeeId)
       if (!employee || employee.status.toLowerCase() !== 'active') return { error: 'This employee account is not active.', status: 403 }
 
       const settings = await readOperationalSettings(store)
-      const holidays = await store.list<Holiday>('Holidays')
-      let now: { date: string; minutes: number }
-      try { now = dateTimeInZone(new Date(), settings.timezone) } catch { return { error: 'The organization timezone is invalid.', status: 503 } }
-      if (!settings.workingDays.includes(dayOfWeek(now.date))) return { error: 'Attendance is unavailable on non-working days.', status: 409 }
-      if (holidays.some((holiday) => holiday.date === now.date)) return { error: 'Attendance is unavailable on an organization holiday.', status: 409 }
-
-      const todayRows = attendance.filter((record) => record.employeeId === user.employeeId && record.date === now.date)
-      if (todayRows.length > 1) return { error: 'Multiple attendance records need administrator review before you can continue.', status: 409 }
-      const today = todayRows[0]
+      const timeZone = settings.timezone
+      const now = new Date()
+      const department = departments.find((item) => item.id === employee.departmentId)
+      const template = effectiveTemplate(employee, department, shifts, settings)
+      const myRecords = attendance.filter((record) => record.employeeId === user.employeeId)
+      const openRecords = myRecords.filter((record) => record.checkInAt && !record.checkOutAt).sort((a, b) => b.date.localeCompare(a.date))
+      const timeAt = (date: Date) => localTimeInZone(date.toISOString(), timeZone)
 
       if (action === 'check-in') {
-        if (today?.checkInAt) return { error: 'You have already checked in today.', status: 409 }
-        const onLeave = leaves.some((leave) => leave.employeeId === user.employeeId && leave.status.toLowerCase() === 'approved' && leave.startDate <= now.date && now.date <= leave.endDate)
-        if (onLeave) return { error: 'You are on approved leave today, so check-in is not required.', status: 409 }
-        const opens = clockToMinutes(settings.checkInStart)
-        const closes = clockToMinutes(settings.checkInEnd)
-        if (opens === null || closes === null || now.minutes < opens || now.minutes > closes) return { error: 'Check-in is outside the configured attendance window.', status: 409 }
-        const lateThreshold = clockToMinutes(settings.lateAfter) ?? 555
-        const isLate = now.minutes > lateThreshold + settings.graceMinutes
-        const lateMinutes = isLate ? now.minutes - lateThreshold : 0
-        const at = new Date().toISOString()
-        const record: Attendance = {
-          id: randomUUID(), employeeId: user.employeeId, date: now.date, checkInAt: at, checkOutAt: '',
-          status: isLate ? 'Late' : 'Present', totalWorkingMinutes: '', lateMinutes: String(lateMinutes), createdAt: at, updatedAt: at,
+        if (openRecords.length) {
+          return { error: `You have an open attendance record for ${openRecords[0].date}. Check out before checking in again.`, status: 409 }
+        }
+        const { attendanceDate, occurrence } = checkInTargetOccurrence(template, now, timeZone)
+        if (!template.workingDays.includes(dayOfWeek(attendanceDate))) {
+          return { error: `${template.shiftName} is not scheduled on this working day.`, status: 409 }
+        }
+        if (holidays.some((holiday) => holiday.date === attendanceDate)) return { error: 'Attendance is unavailable on an organization holiday.', status: 409 }
+        const existing = myRecords.find((record) => record.date === attendanceDate)
+        if (existing?.checkInAt) return { error: `You have already checked in for attendance day ${attendanceDate}.`, status: 409 }
+        if (existing) return { error: `An attendance record already exists for ${attendanceDate}. Ask an administrator to review it.`, status: 409 }
+        const onLeave = leaves.some((leave) => leave.employeeId === user.employeeId && leave.status.toLowerCase() === 'approved' && leave.startDate <= attendanceDate && attendanceDate <= leave.endDate)
+        if (onLeave) return { error: 'You are on approved leave for this attendance day, so check-in is not required.', status: 409 }
+        if (now < occurrence.checkInOpensAt) return { error: `Check-in for ${template.shiftName} opens at ${timeAt(occurrence.checkInOpensAt)}.`, status: 409 }
+        if (now > occurrence.checkInClosesAt) return { error: `Check-in for ${template.shiftName} closed at ${timeAt(occurrence.checkInClosesAt)}.`, status: 409 }
+        const lateDeltaMinutes = Math.floor((now.getTime() - occurrence.lateAfterAt.getTime()) / 60_000)
+        const isLate = now.getTime() > occurrence.lateAfterAt.getTime() + template.graceMinutes * 60_000
+        const lateMinutes = isLate ? Math.max(1, lateDeltaMinutes) : 0
+        const at = now.toISOString()
+        const record: AttendanceRow = {
+          id: randomUUID(), employeeId: user.employeeId, date: attendanceDate, checkInAt: at, checkOutAt: '',
+          status: isLate ? 'Late' : 'Present', totalWorkingMinutes: '', lateMinutes: String(lateMinutes),
+          createdAt: at, updatedAt: at, shiftId: template.shiftId, overtimeMinutes: '',
         }
         await store.append('Attendance', record)
-        return { attendance: record, action }
+        return { attendance: record, action, attendanceDate, shiftName: template.shiftName }
       }
 
-      if (!today?.checkInAt) return { error: 'Check in before checking out.', status: 409 }
-      if (today.checkOutAt) return { error: 'You have already checked out today.', status: 409 }
-      const opens = clockToMinutes(settings.checkOutStart)
-      const closes = clockToMinutes(settings.checkOutEnd)
-      if (opens === null || closes === null || now.minutes < opens || now.minutes > closes) return { error: 'Check-out is outside the configured attendance window.', status: 409 }
-      const atDate = new Date()
-      const checkInDate = new Date(today.checkInAt)
-      if (Number.isNaN(checkInDate.getTime()) || atDate <= checkInDate) return { error: 'Check-out time must be later than check-in.', status: 409 }
-      const totalWorkingMinutes = Math.floor((atDate.getTime() - checkInDate.getTime()) / 60_000)
-      const halfDay = settings.halfDayThresholdMinutes > 0 && totalWorkingMinutes < settings.halfDayThresholdMinutes
-      const status = halfDay ? 'Half Day' : Number(today.lateMinutes) > 0 ? 'Late' : 'Present'
-      const updated = { ...today, checkOutAt: atDate.toISOString(), totalWorkingMinutes: String(totalWorkingMinutes), status, updatedAt: atDate.toISOString() }
-      const saved = await store.update('Attendance', today.id, { checkOutAt: updated.checkOutAt, totalWorkingMinutes, status, updatedAt: updated.updatedAt })
+      if (!openRecords.length) return { error: 'Check in before checking out.', status: 409 }
+      const candidates = openRecords.map((record) => {
+        const recordShift = record.shiftId ? shifts.find((shift) => shift.id === record.shiftId) : undefined
+        const recordTemplate: ShiftTemplate = recordShift ? templateFromShift(recordShift, 'employee') : template
+        return { record, recordTemplate, occurrence: occurrenceFor(recordTemplate, record.date, timeZone) }
+      })
+      const target = candidates.find((candidate) => now >= candidate.occurrence.checkOutOpensAt && now <= candidate.occurrence.checkOutClosesAt) ?? candidates[0]
+      const { record, recordTemplate, occurrence } = target
+      if (now < occurrence.checkOutOpensAt) return { error: `Check-out opens at ${timeAt(occurrence.checkOutOpensAt)}.`, status: 409 }
+      if (now > occurrence.checkOutClosesAt) return { error: `Check-out closed at ${timeAt(occurrence.checkOutClosesAt)}. Ask an administrator to correct your record.`, status: 409 }
+      const checkInDate = new Date(record.checkInAt)
+      if (Number.isNaN(checkInDate.getTime()) || now <= checkInDate) return { error: 'Check-out time must be later than check-in.', status: 409 }
+      const totalWorkingMinutes = Math.floor((now.getTime() - checkInDate.getTime()) / 60_000)
+      const overtimeMinutes = Math.max(0, Math.floor((now.getTime() - occurrence.shiftEndsAt.getTime()) / 60_000))
+      const halfDay = recordTemplate.halfDayThresholdMinutes > 0 && totalWorkingMinutes < recordTemplate.halfDayThresholdMinutes
+      const status = halfDay ? 'Half Day' : Number(record.lateMinutes) > 0 ? 'Late' : 'Present'
+      const checkedOutAt = now.toISOString()
+      const updated = { ...record, checkOutAt: checkedOutAt, totalWorkingMinutes: String(totalWorkingMinutes), status, overtimeMinutes: String(overtimeMinutes), updatedAt: checkedOutAt }
+      const saved = await store.update('Attendance', record.id, { checkOutAt: checkedOutAt, totalWorkingMinutes, status, overtimeMinutes, updatedAt: checkedOutAt })
       if (!saved) return { error: 'The attendance record changed. Refresh and try again.', status: 409 }
-      return { attendance: updated, action }
+      return { attendance: updated, action, attendanceDate: record.date, shiftName: recordTemplate.shiftName }
     })
 
     if ('error' in result) return json({ error: result.error }, result.status)

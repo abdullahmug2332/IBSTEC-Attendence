@@ -9,9 +9,10 @@ export const CONTROL_TABLES = {
 } as const
 
 export const OPERATIONAL_TABLES = {
-  Employees: ['id', 'employeeId', 'fullName', 'email', 'passwordHash', 'phone', 'departmentId', 'designation', 'joiningDate', 'role', 'status', 'createdAt', 'updatedAt'],
-  Departments: ['id', 'name', 'description', 'status', 'createdAt', 'updatedAt'],
-  Attendance: ['id', 'employeeId', 'date', 'checkInAt', 'checkOutAt', 'status', 'totalWorkingMinutes', 'lateMinutes', 'createdAt', 'updatedAt'],
+  Employees: ['id', 'employeeId', 'fullName', 'email', 'passwordHash', 'phone', 'departmentId', 'designation', 'joiningDate', 'role', 'status', 'createdAt', 'updatedAt', 'shiftId'],
+  Departments: ['id', 'name', 'description', 'status', 'createdAt', 'updatedAt', 'shiftId'],
+  Shifts: ['id', 'name', 'startTime', 'endTime', 'workingDays', 'earlyCheckInMinutes', 'lateAfterMinutes', 'graceMinutes', 'checkInWindowMinutes', 'checkOutCutoffMinutes', 'halfDayThresholdMinutes', 'status', 'createdAt', 'updatedAt'],
+  Attendance: ['id', 'employeeId', 'date', 'checkInAt', 'checkOutAt', 'status', 'totalWorkingMinutes', 'lateMinutes', 'createdAt', 'updatedAt', 'shiftId', 'overtimeMinutes'],
   Leaves: ['id', 'employeeId', 'type', 'startDate', 'endDate', 'reason', 'status', 'reviewedBy', 'reviewedAt', 'rejectionReason', 'createdAt', 'updatedAt'],
   Holidays: ['id', 'name', 'date', 'createdAt', 'updatedAt'],
   Settings: ['key', 'value', 'updatedAt'],
@@ -25,7 +26,7 @@ const controlId = () => {
 }
 
 function columnsFor(header: readonly string[]) {
-  return `A1:${String.fromCharCode(64 + header.length)}1`
+  return `A1:${columnName(header.length - 1)}1`
 }
 
 const initializedControlSheets = new Map<string, Promise<void>>()
@@ -38,9 +39,17 @@ async function ensureTableHeaders(spreadsheetId: string, tables: Record<string, 
       await updateValues(spreadsheetId, `${title}!${columnsFor(header)}`, [[...header]] )
       continue
     }
-    if (header.some((name, index) => current[0]?.[index] !== name) || current[0].length !== header.length) {
-      throw new Error(`The ${title} tab has an unexpected column structure. Existing data was left unchanged.`)
+    const existing = (current[0] ?? []).map((cell) => cell == null ? '' : String(cell))
+    while (existing.length && existing[existing.length - 1] === '') existing.pop()
+    if (existing.length === header.length && existing.every((name, index) => name === header[index])) continue
+    // Existing workspaces from earlier versions can be upgraded safely when new columns were appended.
+    if (existing.length < header.length && existing.every((name, index) => name === header[index])) {
+      const startColumn = columnName(existing.length)
+      const endColumn = columnName(header.length - 1)
+      await updateValues(spreadsheetId, `${title}!${startColumn}1:${endColumn}1`, [header.slice(existing.length)])
+      continue
     }
+    throw new Error(`The ${title} tab has an unexpected column structure. Existing data was left unchanged.`)
   }
 }
 
@@ -58,8 +67,19 @@ export async function initializeControlTables() {
   }
 }
 
+const initializedOperationalSheets = new Map<string, Promise<void>>()
+
 export async function initializeOperationalTables(spreadsheetId: string) {
-  await ensureTableHeaders(spreadsheetId, OPERATIONAL_TABLES)
+  const existing = initializedOperationalSheets.get(spreadsheetId)
+  if (existing) return existing
+  const initialization = ensureTableHeaders(spreadsheetId, OPERATIONAL_TABLES)
+  initializedOperationalSheets.set(spreadsheetId, initialization)
+  try {
+    await initialization
+  } catch (error) {
+    initializedOperationalSheets.delete(spreadsheetId)
+    throw error
+  }
 }
 
 export async function getControlValue(key: string) {
@@ -131,7 +151,7 @@ export async function appendRecord(spreadsheetId: string, table: keyof typeof OP
   const headers = (OPERATIONAL_TABLES as Record<string, readonly string[]>)[table] ?? (CONTROL_TABLES as Record<string, readonly string[]>)[table]
   if (!headers) throw new Error('Unsupported data table.')
   const row = headers.map((header) => record[header] ?? '')
-  await appendValues(spreadsheetId, `${table}!A:${String.fromCharCode(64 + headers.length)}`, [row])
+  await appendValues(spreadsheetId, `${table}!A:${columnName(headers.length - 1)}`, [row])
 }
 
 function columnName(index: number) {

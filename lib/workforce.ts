@@ -4,15 +4,18 @@ import type { SheetRecord } from '@/lib/sheets/repositories'
 import type { OperationalStore } from '@/lib/storage/repositories'
 import { readOperationalSettings, type OperationalSettings } from '@/lib/settings'
 import { dayOfWeek, enumerateDates, type AttendanceStatus } from '@/lib/attendance'
+import { effectiveTemplate, type ShiftRow, type ShiftTemplate } from '@/lib/shifts'
 
 export type EmployeeRow = SheetRecord & {
   id: string; employeeId: string; fullName: string; email: string; passwordHash: string; phone: string
   departmentId: string; designation: string; joiningDate: string; role: string; status: string; createdAt: string; updatedAt: string
+  shiftId: string
 }
-export type DepartmentRow = SheetRecord & { id: string; name: string; description: string; status: string; createdAt: string; updatedAt: string }
+export type DepartmentRow = SheetRecord & { id: string; name: string; description: string; status: string; createdAt: string; updatedAt: string; shiftId: string }
 export type AttendanceRow = SheetRecord & {
   id: string; employeeId: string; date: string; checkInAt: string; checkOutAt: string; status: string
   totalWorkingMinutes: string; lateMinutes: string; createdAt: string; updatedAt: string
+  shiftId: string; overtimeMinutes: string
 }
 export type LeaveRow = SheetRecord & {
   id: string; employeeId: string; type: string; startDate: string; endDate: string; reason: string; status: string
@@ -31,6 +34,7 @@ export function publicEmployee(employee: EmployeeRow): PublicEmployee {
 export type Workforce = {
   employees: EmployeeRow[]
   departments: DepartmentRow[]
+  shifts: ShiftRow[]
   attendance: AttendanceRow[]
   leaves: LeaveRow[]
   holidays: HolidayRow[]
@@ -38,15 +42,16 @@ export type Workforce = {
 }
 
 export async function loadWorkforce(store: OperationalStore): Promise<Workforce> {
-  const [employees, departments, attendance, leaves, holidays, settings] = await Promise.all([
+  const [employees, departments, shifts, attendance, leaves, holidays, settings] = await Promise.all([
     store.list<EmployeeRow>('Employees'),
     store.list<DepartmentRow>('Departments'),
+    store.list<ShiftRow>('Shifts'),
     store.list<AttendanceRow>('Attendance'),
     store.list<LeaveRow>('Leaves'),
     store.list<HolidayRow>('Holidays'),
     readOperationalSettings(store),
   ])
-  return { employees, departments, attendance, leaves, holidays, settings }
+  return { employees, departments, shifts, attendance, leaves, holidays, settings }
 }
 
 export type DayContext = {
@@ -54,6 +59,12 @@ export type DayContext = {
   holidayDates: Set<string>
   records: Map<string, AttendanceRow>
   approvedLeaves: Map<string, LeaveRow[]>
+  schedules: Map<string, ShiftTemplate>
+}
+
+export function isWorkingDayFor(context: DayContext, employeeId: string, date: string) {
+  const workingDays = context.schedules.get(employeeId)?.workingDays ?? context.settings.workingDays
+  return workingDays.includes(dayOfWeek(date))
 }
 
 export function dayKey(employeeId: string, date: string) {
@@ -74,7 +85,14 @@ export function buildDayContext(workforce: Workforce): DayContext {
     list.push(leave)
     approvedLeaves.set(leave.employeeId, list)
   }
-  return { settings: workforce.settings, holidayDates, records, approvedLeaves }
+  const departments = new Map(workforce.departments.map((department) => [department.id, department]))
+  const schedules = new Map<string, ShiftTemplate>()
+  for (const employee of workforce.employees) {
+    if (employee.role !== 'employee') continue
+    const department = departments.get(employee.departmentId)
+    schedules.set(employee.employeeId, effectiveTemplate(employee, department, workforce.shifts, workforce.settings))
+  }
+  return { settings: workforce.settings, holidayDates, records, approvedLeaves, schedules }
 }
 
 export function leaveForDate(context: DayContext, employeeId: string, date: string) {
@@ -89,7 +107,7 @@ export function resolveDayStatus(context: DayContext, employeeId: string, date: 
     return { status: status as AttendanceStatus, record, leave }
   }
   if (context.holidayDates.has(date)) return { status: 'Holiday', record, leave }
-  if (!context.settings.workingDays.includes(dayOfWeek(date))) return { status: 'Weekend', record, leave }
+  if (!isWorkingDayFor(context, employeeId, date)) return { status: 'Weekend', record, leave }
   if (leave) return { status: 'On Leave', record, leave }
   return { status: 'Absent', record, leave }
 }
@@ -110,6 +128,8 @@ export type DailyRow = {
   status: AttendanceStatus
   totalWorkingMinutes: number
   lateMinutes: number
+  overtimeMinutes: number
+  shiftName: string
   recordId: string
   source: 'record' | 'derived'
   note: string
@@ -155,6 +175,8 @@ export function buildDailyRows(workforce: Workforce, context: DayContext, from: 
         status: resolved.status,
         totalWorkingMinutes,
         lateMinutes: record ? Number(record.lateMinutes) || 0 : 0,
+        overtimeMinutes: record ? Number(record.overtimeMinutes) || 0 : 0,
+        shiftName: context.schedules.get(employee.employeeId)?.shiftName ?? 'Organization default',
         recordId: record?.id ?? '',
         source: record?.checkInAt ? 'record' : 'derived',
         note: resolved.leave ? `${resolved.leave.type} leave` : '',
@@ -174,11 +196,22 @@ export type ReportSummary = {
   holidayDays: number
   totalWorkingMinutes: number
   totalLateMinutes: number
+  totalOvertimeMinutes: number
 }
 
-export function summarizeRows(rows: DailyRow[], settings: OperationalSettings, from: string, to: string, holidayDates: Set<string>): ReportSummary {
-  const workingDays = enumerateDates(from, to).filter((date) => settings.workingDays.includes(dayOfWeek(date)) && !holidayDates.has(date)).length
-  let presentDays = 0, absentDays = 0, lateDays = 0, halfDays = 0, leaveDays = 0, holidayDays = 0, totalWorkingMinutes = 0, totalLateMinutes = 0
+export function summarizeRows(rows: DailyRow[], settings: OperationalSettings, from: string, to: string, holidayDates: Set<string>, context?: DayContext): ReportSummary {
+  const dates = enumerateDates(from, to)
+  let workingDays = 0
+  if (context) {
+    const employeeIds = new Set(rows.map((row) => row.employeeId))
+    for (const employeeId of employeeIds) {
+      const scheduleDays = context.schedules.get(employeeId)?.workingDays ?? settings.workingDays
+      workingDays += dates.filter((date) => scheduleDays.includes(dayOfWeek(date)) && !holidayDates.has(date)).length
+    }
+  } else {
+    workingDays = dates.filter((date) => settings.workingDays.includes(dayOfWeek(date)) && !holidayDates.has(date)).length
+  }
+  let presentDays = 0, absentDays = 0, lateDays = 0, halfDays = 0, leaveDays = 0, holidayDays = 0, totalWorkingMinutes = 0, totalLateMinutes = 0, totalOvertimeMinutes = 0
   for (const row of rows) {
     if (row.status === 'Present') presentDays += 1
     else if (row.status === 'Late') { presentDays += 1; lateDays += 1 }
@@ -188,8 +221,9 @@ export function summarizeRows(rows: DailyRow[], settings: OperationalSettings, f
     else if (row.status === 'Holiday') holidayDays += 1
     totalWorkingMinutes += row.totalWorkingMinutes || 0
     totalLateMinutes += row.lateMinutes || 0
+    totalOvertimeMinutes += row.overtimeMinutes || 0
   }
-  return { totalWorkingDays: workingDays, presentDays, absentDays, lateDays, halfDays, leaveDays, holidayDays, totalWorkingMinutes, totalLateMinutes }
+  return { totalWorkingDays: workingDays, presentDays, absentDays, lateDays, halfDays, leaveDays, holidayDays, totalWorkingMinutes, totalLateMinutes, totalOvertimeMinutes }
 }
 
 export function employeesByIds(employees: EmployeeRow[], ids: Set<string>) {

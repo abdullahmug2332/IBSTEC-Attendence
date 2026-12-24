@@ -15,6 +15,7 @@ function emptySummary(): MigrationSummary {
 }
 
 export async function copySheetsToMysql(spreadsheetId: string, config: MysqlConnectionConfig) {
+  await initializeOperationalTables(spreadsheetId)
   const pool = getMysqlPool(config)
   await initializeMysqlTables(pool)
   const summary = emptySummary()

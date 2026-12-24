@@ -6,19 +6,24 @@ A production-ready Attendance Management PWA for small organizations, built with
 
 - **Two panels**: Admin workspace and a separate Employee portal.
 - **Authentication**: server-side sessions stored in a fixed control spreadsheet, scrypt password hashing, HTTP-only cookies, role-based authorization, configurable login rate limiting.
-- **Employees**: add, edit, deactivate/reactivate, reset passwords, filter by status/department, view profile and attendance history.
-- **Departments**: create, edit, activate/deactivate, unique names, safe reassignment rules.
-- **Attendance**: server-timestamped check-in/check-out with configurable windows, late threshold + grace period, half-day threshold, working days and holidays, approved-leave awareness, concurrency lock per employee.
-- **Admin attendance**: filter by date range, employee, department, status, search; add missing records; correct records with reason; every manual change writes an audit entry with original and updated values.
+- **Employees**: add, edit, deactivate/reactivate, reset passwords, assign an individual shift/timing, filter by status/department, view profile, resolved schedule, and attendance history.
+- **Teams & shifts**: create unlimited shift timings (same-day, 12-hour halves such as 12am–12pm and 12pm–12am, overnight shifts like 20:00–08:00, 24-hour coverage across teams), per-shift working days, check-in/check-out windows, late threshold, grace period and half-day rule. Teams get a default shift; employees can override it. Attendance is recorded against the **shift start date**, so a check-out after midnight (or an overnight day reset) stays on the correct attendance day.
+- **Departments**: create, edit, activate/deactivate, assign a default team shift, unique names, safe reassignment rules.
+- **Attendance**: server-timestamped check-in/check-out using the employee's assigned shift (or team default / office timing), late threshold + grace period, half-day threshold, shift-based working days and holidays, approved-leave awareness, overtime tracking, concurrency lock per employee.
+- **Admin attendance**: filter by date range, employee, department, status, search; add missing records (overnight check-outs are mapped to the next day automatically); correct records with reason; overtime column and summary; every manual change writes an audit entry with original and updated values.
+- **Branding & appearance**: admin can set the company name, tagline, contact details, website, logo (uploaded and resized in the browser), primary brand color (presets or custom hex) and default theme (light, dark, or follow device). Brand color applies across the UI, manifest theme color, and login/portal headers.
+- **Dark theme**: light, dark, and system themes with a header toggle; each person's choice is stored on their device, while the admin sets the default for new devices.
+- **Overtime**: overtime minutes are recorded at check-out against the shift end and included in admin attendance, reports, exports, the employee portal, and monthly summaries.
 - **Leaves**: Casual, Sick, Annual, Unpaid, Other; overlap prevention; approve/reject with reason; employees can cancel pending requests; approved leave is never counted as absence.
 - **Calendar**: configurable working days and holiday management.
 - **IP restrictions**: server-side allowlist in the control spreadsheet (IPv4, IPv6, IPv4 CIDR) applied to employee portal and attendance APIs; administrators stay recoverable.
 - **Reports & exports**: daily, weekly, monthly, employee, department, late, absence, leave, and working-hours reports with CSV, Excel (XLSX), and PDF export. Employees can export only their own history.
 - **Database management**: inspect active spreadsheet and required tabs/columns, test and switch spreadsheets safely, download Google Sheets and JSON templates.
 - **JSON backup & restore**: export all or selected categories without credentials or password hashes; import with server-side validation, duplicate/reference detection, preview, merge, and confirmed replace.
-- **Settings**: organization profile, timezone, office timing, attendance windows, late/grace/half-day rules, notification preferences, session duration, login limits, IP allowlist, storage backend.
+- **Settings**: organization profile + logo, appearance (brand color, default theme), timezone, office timing, attendance windows, late/grace/half-day rules, notification preferences, session duration, login limits, IP allowlist, storage backend.
 - **Audit logs**: read-only viewer for sensitive changes.
-- **PWA**: manifest, icons (any + maskable), service worker for static assets only, offline indicator, responsive layout.
+- **PWA (installable on mobile)**: dynamic manifest with company name and brand color, icons (any + maskable), service worker with static caching and an offline fallback page, in-app **Install app** button (native install prompt on Android/desktop Chrome, Add to Home Screen instructions on iPhone/iPad), offline indicator, responsive layout.
+- **Automatic data upgrade**: existing Google Sheets workspaces get new tabs/columns appended safely on first use; MySQL tables get missing columns added automatically; backups include shifts and branding.
 
 ## Quick start
 

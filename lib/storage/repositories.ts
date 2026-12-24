@@ -28,10 +28,21 @@ export type OperationalStore = {
   replaceAll(table: OperationalTableName, records: Record<string, unknown>[]): Promise<number>
 }
 
+function sheetColumnName(index: number) {
+  let value = index + 1
+  let result = ''
+  while (value > 0) {
+    const remainder = (value - 1) % 26
+    result = String.fromCharCode(65 + remainder) + result
+    value = Math.floor((value - 1) / 26)
+  }
+  return result
+}
+
 async function replaceSheetTable(spreadsheetId: string, table: OperationalTableName, records: Record<string, unknown>[]) {
   await initializeOperationalTables(spreadsheetId)
   const headers: readonly string[] = OPERATIONAL_TABLES[table]
-  const lastColumn = String.fromCharCode(64 + headers.length)
+  const lastColumn = sheetColumnName(headers.length - 1)
   await clearValues(spreadsheetId, `${table}!A:Z`)
   const rows = [Array.from(headers), ...records.map((record) => headers.map((header) => record[header] ?? ''))]
   await updateValues(spreadsheetId, `${table}!A1:${lastColumn}${rows.length}`, rows)
@@ -54,14 +65,15 @@ export async function getOperationalStore(): Promise<OperationalStore> {
     }
   }
   const spreadsheetId = await getActiveSpreadsheetId()
+  const ensureSchema = () => initializeOperationalTables(spreadsheetId)
   return {
     backend: 'sheets',
     sourceKey: `sheets:${spreadsheetId}`,
-    list: (table) => listSheetRecords(spreadsheetId, table),
-    append: (table, record) => appendSheetRecord(spreadsheetId, table, record),
-    update: (table, id, patch) => updateSheetRecordById(spreadsheetId, table, id, patch),
-    remove: (table, id) => deleteSheetRecordById(spreadsheetId, table, id),
-    upsert: (table, records) => upsertRecords(spreadsheetId, table, records),
+    list: async (table) => { await ensureSchema(); return listSheetRecords(spreadsheetId, table) },
+    append: async (table, record) => { await ensureSchema(); return appendSheetRecord(spreadsheetId, table, record) },
+    update: async (table, id, patch) => { await ensureSchema(); return updateSheetRecordById(spreadsheetId, table, id, patch) },
+    remove: async (table, id) => { await ensureSchema(); return deleteSheetRecordById(spreadsheetId, table, id) },
+    upsert: async (table, records) => { await ensureSchema(); return upsertRecords(spreadsheetId, table, records) },
     replaceAll: (table, records) => replaceSheetTable(spreadsheetId, table, records),
   }
 }

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#276b72" />
+    <title>Offline — Attendance workspace</title>
+    <style>
+      :root { color-scheme: light dark; }
+      * { box-sizing: border-box; }
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #f4f6f8; color: #1f2933; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; padding: 24px; }
+      main { width: min(100%, 420px); border: 1px solid #e2e8eb; border-radius: 14px; background: #ffffff; padding: 28px; text-align: center; }
+      .mark { display: inline-grid; width: 44px; height: 44px; place-items: center; border-radius: 12px; background: #e6f0f1; color: #276b72; font-weight: 700; font-size: 20px; }
+      h1 { margin: 16px 0 6px; font-size: 22px; letter-spacing: -0.4px; }
+      p { margin: 0 0 18px; color: #55646a; font-size: 14px; line-height: 1.6; }
+      button { height: 40px; border: 0; border-radius: 9px; background: #276b72; color: #ffffff; padding: 0 18px; font: inherit; font-weight: 600; cursor: pointer; }
+      @media (prefers-color-scheme: dark) {
+        body { background: #0e1417; color: #e6edf0; }
+        main { background: #151e22; border-color: #26333a; }
+        .mark { background: #143035; color: #7fc4ca; }
+        p { color: #9fb0b7; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="mark" aria-hidden="true">D</div>
+      <h1>You&apos;re offline</h1>
+      <p>Attendance is recorded on the server, so check-in, check-out, and leave requests need a connection. Reconnect and try again.</p>
+      <button type="button" onclick="window.location.reload()">Try again</button>
+    </main>
+  </body>
+</html>

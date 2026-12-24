@@ -36,6 +36,7 @@ export async function GET(request: NextRequest) {
         checkOutAt: record?.checkOutAt ?? '',
         totalWorkingMinutes: Number(record?.totalWorkingMinutes) || 0,
         lateMinutes: Number(record?.lateMinutes) || 0,
+        shiftName: context.schedules.get(employee.employeeId)?.shiftName ?? 'Organization default',
       }
     })
     const countStatus = (status: string) => todayRows.filter((row) => row.status === status).length
@@ -142,6 +143,7 @@ export async function GET(request: NextRequest) {
         isWorkingDay: settings.workingDays.includes(dayOfWeek(date)),
         isHoliday: Boolean(todayHoliday),
         holidayName: todayHoliday?.name ?? '',
+        shiftCount: workforce.shifts.filter((shift) => shift.status.toLowerCase() === 'active').length,
       },
     })
   } catch (error) {

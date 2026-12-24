@@ -3,11 +3,12 @@ import { NextRequest } from 'next/server'
 import { requireRole } from '@/lib/auth/authorization'
 import { errorResponse, hasUnsupportedKeys, json, readJsonBody, sameOrigin, stringField } from '@/lib/api'
 import { recordAudit } from '@/lib/audit'
+import { addDays, clockToMinutes, dateKeyInZone, isValidDateKey } from '@/lib/attendance'
 import {
-  addDays, clockToMinutes, dateKeyInZone, isValidDateKey, zonedWallTimeToUtcDate,
-} from '@/lib/attendance'
+  effectiveTemplate, occurrenceFor, resolveZonedAbsMinutes, wallMinutesToAbs,
+} from '@/lib/shifts'
 import { getOperationalStore } from '@/lib/storage/repositories'
-import { buildDailyRows, buildDayContext, loadWorkforce, publicEmployee, type AttendanceRow, type AuditRow } from '@/lib/workforce'
+import { buildDailyRows, buildDayContext, loadWorkforce, type AttendanceRow, type AuditRow } from '@/lib/workforce'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -43,7 +44,7 @@ export async function GET(request: NextRequest) {
       return true
     }).sort((a, b) => b.date.localeCompare(a.date) || a.employeeName.localeCompare(b.employeeName))
 
-    let summary = { totalRecords: filtered.length, present: 0, late: 0, halfDay: 0, absent: 0, onLeave: 0, holiday: 0, totalWorkingMinutes: 0 }
+    let summary = { totalRecords: filtered.length, present: 0, late: 0, halfDay: 0, absent: 0, onLeave: 0, holiday: 0, totalWorkingMinutes: 0, totalOvertimeMinutes: 0 }
     for (const row of filtered) {
       if (row.status === 'Present') summary.present += 1
       else if (row.status === 'Late') summary.late += 1
@@ -52,6 +53,7 @@ export async function GET(request: NextRequest) {
       else if (row.status === 'On Leave') summary.onLeave += 1
       else if (row.status === 'Holiday') summary.holiday += 1
       summary.totalWorkingMinutes += row.totalWorkingMinutes
+      summary.totalOvertimeMinutes += row.overtimeMinutes || 0
     }
 
     let corrections: Array<{ id: string; action: string; timestamp: string; summary: string; userId: string }> = []
@@ -76,8 +78,16 @@ export async function GET(request: NextRequest) {
         lateAfter: settings.lateAfter,
         graceMinutes: settings.graceMinutes,
         halfDayThresholdMinutes: settings.halfDayThresholdMinutes,
-        employees: workforce.employees.filter((employee) => employee.role === 'employee').map((employee) => publicEmployee(employee)).map(({ id: _id, email: _email, ...rest }) => rest),
-        departments: workforce.departments.map((department) => ({ id: department.id, name: department.name, status: department.status })).sort((a, b) => a.name.localeCompare(b.name)),
+        employees: workforce.employees.filter((employee) => employee.role === 'employee').map((employee) => ({
+          employeeId: employee.employeeId,
+          fullName: employee.fullName,
+          departmentId: employee.departmentId,
+          designation: employee.designation,
+          status: employee.status,
+          shiftId: employee.shiftId ?? '',
+        })).sort((a, b) => a.fullName.localeCompare(b.fullName)),
+        departments: workforce.departments.map((department) => ({ id: department.id, name: department.name, status: department.status, shiftId: department.shiftId ?? '' })).sort((a, b) => a.name.localeCompare(b.name)),
+        shifts: workforce.shifts.map((shift) => ({ id: shift.id, name: shift.name, startTime: shift.startTime, endTime: shift.endTime, status: shift.status })),
         statuses: ALL_STATUSES,
       },
     })
@@ -88,13 +98,14 @@ export async function GET(request: NextRequest) {
 
 type TimeResult = { value?: string; minutes?: number | null; error?: string }
 
-function resolveTime(date: string, value: string, timeZone: string, label: string): TimeResult {
+function resolveTime(date: string, value: string, timeZone: string, label: string, anchorAbs: number): TimeResult {
   if (!value) return { value: '', minutes: null }
   const minutes = clockToMinutes(value)
   if (minutes === null) return { error: `Enter ${label} in HH:MM format.` }
-  const converted = zonedWallTimeToUtcDate(date, minutes, timeZone)
+  const absolute = wallMinutesToAbs(minutes, anchorAbs)
+  const converted = resolveZonedAbsMinutes(date, absolute, timeZone)
   if (!converted) return { error: `${label} does not exist on ${date} in the organization timezone.` }
-  return { value: converted.toISOString(), minutes }
+  return { value: converted.toISOString(), minutes: absolute }
 }
 
 export async function POST(request: NextRequest) {
@@ -127,38 +138,45 @@ export async function POST(request: NextRequest) {
     const existing = workforce.attendance.find((record) => record.employeeId === employeeId && record.date === date)
     if (existing?.checkInAt) return json({ error: 'An attendance record already exists for this date. Correct the existing record instead.' }, 409)
 
+    const department = workforce.departments.find((item) => item.id === employee.departmentId)
+    const template = effectiveTemplate(employee, department, workforce.shifts, settings)
+    const occurrence = occurrenceFor(template, date, settings.timezone)
+
     let checkInAt = ''
     let checkOutAt = ''
     let totalWorkingMinutes = ''
     let lateMinutes = '0'
+    let overtimeMinutes = '0'
     if (status === 'Absent' || status === 'On Leave') {
       if (checkInTime || checkOutTime) return json({ error: 'Remove the times for Absent or On Leave records.' }, 400)
     } else {
       if (!checkInTime) return json({ error: 'Enter a check-in time for this status.' }, 400)
-      const checkIn = resolveTime(date, checkInTime, settings.timezone, 'check-in time')
+      const checkIn = resolveTime(date, checkInTime, settings.timezone, 'check-in time', template.startMin)
       if (checkIn.error) return json({ error: checkIn.error }, 400)
       checkInAt = checkIn.value ?? ''
-      if (checkOutTime) {
-        const checkOut = resolveTime(date, checkOutTime, settings.timezone, 'check-out time')
-        if (checkOut.error) return json({ error: checkOut.error }, 400)
-        if ((checkOut.minutes ?? 0) <= (checkIn.minutes ?? 0)) return json({ error: 'Check-out time must be later than check-in time.' }, 400)
-        checkOutAt = checkOut.value ?? ''
-        totalWorkingMinutes = String((checkOut.minutes ?? 0) - (checkIn.minutes ?? 0))
-      }
       if (status === 'Late') {
-        const lateAfter = clockToMinutes(settings.lateAfter) ?? 0
-        lateMinutes = String(Math.max(0, (checkIn.minutes ?? 0) - lateAfter))
+        lateMinutes = String(Math.max(1, (checkIn.minutes ?? 0) - template.lateAfterMin))
+      }
+      if (checkOutTime) {
+        const checkOut = resolveTime(date, checkOutTime, settings.timezone, 'check-out time', template.endMin)
+        if (checkOut.error) return json({ error: checkOut.error }, 400)
+        const checkInDate = new Date(checkInAt)
+        const checkOutDate = new Date(checkOut.value ?? '')
+        if (checkOutDate <= checkInDate) return json({ error: 'Check-out time must be later than check-in time.' }, 400)
+        checkOutAt = checkOut.value ?? ''
+        totalWorkingMinutes = String(Math.round((checkOutDate.getTime() - checkInDate.getTime()) / 60_000))
+        overtimeMinutes = String(Math.max(0, Math.floor((checkOutDate.getTime() - occurrence.shiftEndsAt.getTime()) / 60_000)))
       }
     }
 
     const now = new Date().toISOString()
     const record: AttendanceRow = {
       id: randomUUID(), employeeId, date, checkInAt, checkOutAt, status, totalWorkingMinutes, lateMinutes,
-      createdAt: now, updatedAt: now,
+      createdAt: now, updatedAt: now, shiftId: template.shiftId, overtimeMinutes,
     }
     await store.append('Attendance', record)
-    const original = { status: '', checkInAt: '', checkOutAt: '', totalWorkingMinutes: '', lateMinutes: '' }
-    const updated = { status, checkInAt, checkOutAt, totalWorkingMinutes, lateMinutes }
+    const original = { status: '', checkInAt: '', checkOutAt: '', totalWorkingMinutes: '', lateMinutes: '', overtimeMinutes: '0' }
+    const updated = { status, checkInAt, checkOutAt, totalWorkingMinutes, lateMinutes, overtimeMinutes, shift: template.shiftName }
     const auditRecorded = await recordAudit(store, actor, 'attendance.create', record.id, `Added manual attendance for ${employeeId} on ${date}. Reason: ${reason}. Original: ${JSON.stringify(original)}. Updated: ${JSON.stringify(updated)}.`)
     return json({ record, auditRecorded }, 201)
   } catch (error) {

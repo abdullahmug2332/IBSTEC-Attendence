@@ -11,7 +11,8 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 type Employee = SheetRecord & { id: string; employeeId: string; fullName: string; email: string; phone: string; departmentId: string; designation: string; joiningDate: string; role: string; status: string }
-type Department = SheetRecord & { id: string; name: string; status: string }
+type Department = SheetRecord & { id: string; name: string; status: string; shiftId?: string }
+type Shift = SheetRecord & { id: string; name: string; startTime: string; endTime: string; status: string }
 
 function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: { 'cache-control': 'no-store, max-age=0' } })
@@ -28,17 +29,32 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const { id } = await params
     if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: 'Employee not found.' }, 404)
     const store = await getOperationalStore()
-    const [employees, departments, attendance, leaves, settings] = await Promise.all([
+    const [employees, departments, shifts, attendance, leaves, settings] = await Promise.all([
       store.list<EmployeeRow>('Employees'),
       store.list<Department>('Departments'),
+      store.list<Shift>('Shifts'),
       store.list<AttendanceRow>('Attendance'),
       store.list<LeaveRow>('Leaves'),
       readOperationalSettings(store),
     ])
     const employee = employees.find((record) => record.id === id && record.role === 'employee')
     if (!employee) return json({ error: 'Employee not found.' }, 404)
+    const department = departments.find((item) => item.id === employee.departmentId)
+    const ownShift = shifts.find((shift) => shift.id === employee.shiftId && shift.status.toLowerCase() !== 'inactive')
+    const teamShift = shifts.find((shift) => shift.id === department?.shiftId && shift.status.toLowerCase() !== 'inactive')
     return json({
-      employee: { ...publicEmployee(employee), departmentName: departments.find((department) => department.id === employee.departmentId)?.name ?? '' },
+      employee: {
+        ...publicEmployee(employee),
+        shiftId: employee.shiftId ?? '',
+        departmentName: department?.name ?? '',
+      },
+      shifts: shifts.map((shift) => ({ id: shift.id, name: shift.name, startTime: shift.startTime, endTime: shift.endTime, status: shift.status })),
+      schedule: {
+        source: ownShift ? 'employee' : teamShift ? 'team' : 'default',
+        name: ownShift?.name ?? teamShift?.name ?? 'Organization default',
+        startTime: ownShift?.startTime ?? teamShift?.startTime ?? settings.officeStart,
+        endTime: ownShift?.endTime ?? teamShift?.endTime ?? settings.officeEnd,
+      },
       attendance: attendance.filter((record) => record.employeeId === employee.employeeId).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 120),
       leaves: leaves.filter((leave) => leave.employeeId === employee.employeeId).sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')).slice(0, 50),
       timezone: settings.timezone,
@@ -60,7 +76,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     try { body = await request.json() } catch { return json({ error: 'Enter valid employee details.' }, 400) }
     if (!body || typeof body !== 'object') return json({ error: 'Enter valid employee details.' }, 400)
     const input = body as Record<string, unknown>
-    const allowed = new Set(['fullName', 'email', 'phone', 'departmentId', 'designation', 'joiningDate', 'status', 'password'])
+    const allowed = new Set(['fullName', 'email', 'phone', 'departmentId', 'designation', 'joiningDate', 'status', 'password', 'shiftId'])
     if (Object.keys(input).some((key) => !allowed.has(key)) || Object.keys(input).length === 0) return json({ error: 'The update includes unsupported fields.' }, 400)
 
     const store = await getOperationalStore()
@@ -96,6 +112,15 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         if (!departments.some((department) => department.id === departmentId && department.status.toLowerCase() === 'active')) return json({ error: 'Select an active department.' }, 400)
       }
       patch.departmentId = departmentId; changedFields.push('department')
+    }
+    if ('shiftId' in input) {
+      if (typeof input.shiftId !== 'string' || input.shiftId.length > 64) return json({ error: 'Select a valid shift.' }, 400)
+      const shiftId = input.shiftId.trim()
+      if (shiftId) {
+        const shifts = await store.list<Shift>('Shifts')
+        if (!shifts.some((shift) => shift.id === shiftId && shift.status.toLowerCase() === 'active')) return json({ error: 'Select an active shift.' }, 400)
+      }
+      patch.shiftId = shiftId; changedFields.push('shift')
     }
     if ('joiningDate' in input) {
       const joiningDate = typeof input.joiningDate === 'string' ? input.joiningDate : ''
